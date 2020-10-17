@@ -12,7 +12,7 @@ return {
         return mwscript.getItemCount{ reference = tes3.player, item = "ashfall_kettle"} > 0
     end,
     tooltipDisabled = { 
-        text = "You have no Kettle."
+        text = "Requires 1 Kettle."
     },
     callback = function(campfire)
         mwscript.removeItem{ reference = tes3.player, item = "ashfall_kettle" }
