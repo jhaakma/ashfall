@@ -80,18 +80,17 @@ local function registerCampfire(e)
                 capacity, e.reference.data.utensilId)
         end
     end
-    -- local dynamicConfig = campfireConfig.getConfig(e.reference.object.id)
-    -- local isActivator = Activator.registeredActivators.campfire:isActivator(e.reference)
-    -- local initialised = e.reference.data and e.reference.data.campfireInitialised
-    -- if dynamicConfig and isActivator and not initialised then
-    --     local campfire = e.reference
-    --     logger:debug("registerCampfire %s", campfire.object.id)
-    --     campfire.data.campfireInitialised = true
-    --     campfire.data.dynamicConfig = dynamicConfig
+    local dynamicConfig = campfireConfig.getConfig(e.reference.object.id)
+    local campfireActivator = Activator.get("campfire")
+    local isActivator = campfireActivator and campfireActivator:isActivator(e.reference)
+    local data = e.reference.data
+    if dynamicConfig and isActivator and data and not data.dynamicConfig then
+        logger:debug("Initialising campfire configuration for %s", e.reference.object.id)
+        data.dynamicConfig = dynamicConfig
+        data.campfireInitialised = true
 
-    --     registerDataValues(campfire)
-    --     event.trigger("Ashfall:Campfire_Update_Visuals", { campfire = campfire, all = true})
-    --     event.trigger("Ashfall:registerReference", { reference = campfire})
-    -- end
+        registerDataValues(e.reference)
+        event.trigger("Ashfall:UpdateAttachNodes", { reference = e.reference })
+    end
 end
 event.register("referenceActivated", registerCampfire)
