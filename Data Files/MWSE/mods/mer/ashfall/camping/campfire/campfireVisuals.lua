@@ -387,9 +387,9 @@ local supportMapping = {
 ---@field process fun(node: niNode, reference: tes3reference) A function that takes in the node and reference and processes the node in some way (for example, changing the position based on fuel level)
 
 local ashTextures= {
-    unlit = niSourceTexture.createFromPath("textures/tx_ash_firepit.dds"),
-    hot = niSourceTexture.createFromPath("textures/ashfall/campfire/coal_r.dds"),
-    cold = niSourceTexture.createFromPath("textures/ashfall/campfire/coal_b.dds"),
+    unlit = tes3.loadSourceTexture("tx_ash_firepit.dds"),
+    hot = tes3.loadSourceTexture("ashfall/campfire/coal_r.dds"),
+    cold = tes3.loadSourceTexture("ashfall/campfire/coal_b.dds"),
 }
 
 ---@type Ashfall.ProcessNodeConfig[]
