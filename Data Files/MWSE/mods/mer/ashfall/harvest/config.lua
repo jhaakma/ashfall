@@ -1,6 +1,8 @@
 
 local config = {}
 
+local WOOD_HARVEST_STRENGTH = 2.25
+
 config.woodaxes = {
     ashfall_woodaxe_flint = {
         effectiveness = 1.4,
@@ -61,7 +63,7 @@ config.activatorHarvestData = {
             { id = "ashfall_firewood", count = 8, chance = 1.0 },
         },
         sound = "ashfall\\chopshort.wav",
-        swingsNeeded = 1.5,  -- Quick harvest: 1-2 swings depending on weapon
+        swingsNeeded = WOOD_HARVEST_STRENGTH,
         destructionLimitConfig = {
             min = 8,
             minHeight = 300,
@@ -112,7 +114,7 @@ config.activatorHarvestData = {
             { id = "ashfall_firewood", count = 8, chance = 1.0 },
         },
         sound = "ashfall\\chopshort.wav",
-        swingsNeeded = 1.5,  -- Quick harvest: 1-2 swings depending on weapon
+        swingsNeeded = WOOD_HARVEST_STRENGTH,
         destructionLimitConfig = {
             min = 8,
             minHeight = 300,
@@ -162,7 +164,7 @@ config.activatorHarvestData = {
             { id = "ingred_resin_01", count = 3, chance = 0.3 },
         },
         sound = "ashfall\\chopshort.wav",
-        swingsNeeded = 1.5,  -- Quick harvest: 1-2 swings depending on weapon
+        swingsNeeded = WOOD_HARVEST_STRENGTH,
         destructionLimitConfig = {
             min = 10,
             minHeight = 500,
