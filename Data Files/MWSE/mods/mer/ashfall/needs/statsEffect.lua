@@ -31,7 +31,7 @@ local function calcHealth()
     if baseHealthCache then
         tes3.setStatistic({
             reference = tes3.mobilePlayer,
-            base = math.floor(baseHealthCache),
+            base = baseHealthCache,
             name = "health"
         })
         baseHealthCache = nil
@@ -140,11 +140,14 @@ end
 
 --For "Rest until healed", we need to set base to max while resting
 local function enterRestMenu()
+    -- A repeated activation can occur before the stats timer restores base health.
+    if baseHealthCache ~= nil then return end
+
     local maxHealth = getMaxHealth()
     baseHealthCache = tes3.mobilePlayer.health.base
     tes3.setStatistic({
         reference = tes3.mobilePlayer,
-        base = math.floor(maxHealth),
+        base = maxHealth,
         name = "health"
     })
 end
