@@ -44,7 +44,7 @@ local function doPosition(tentRef)
     CraftingFramework.Positioner.startPositioning{
         target = tentRef,
         nonCrafted = true,
-        placementSetting = "ground"
+        placementSetting = "align"
     }
 end
 
