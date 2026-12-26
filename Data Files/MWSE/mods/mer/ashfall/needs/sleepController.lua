@@ -173,6 +173,15 @@ local function getHoursPassedAbs()
 end
 local restPending = false
 local restStartHours, restWasResting
+
+function this.hasPendingVanillaRest()
+    return restPending
+end
+
+event.register("loaded", function()
+    restPending = false
+end)
+
 local function onRestStart(e)
     restPending = true
     restStartHours = getHoursPassedAbs()
@@ -194,11 +203,10 @@ local function applyRestTiredness(hours, isResting)
     if isResting then
         if isUsingBed then  --bed/bedroll: faster recovery
             currentTiredness = currentTiredness - ( hours * (config.gainSleepBed / 10) * tramaRootTeaEffect )
-        else                --ground/indoors: slower, can't drop below "Rested"
+        elseif currentTiredness > tiredness.states.rested.min then
+            -- Ground/indoors recovery stops at "Rested".
             local newTiredness = currentTiredness - ( hours * (config.gainSleepRate / 10) * tramaRootTeaEffect )
-            if newTiredness > tiredness.states.rested.min then
-                currentTiredness = newTiredness
-            end
+            currentTiredness = math.max(newTiredness, tiredness.states.rested.min)
         end
     else                    --waiting: lose sleep
         currentTiredness = currentTiredness + ( hours * (config.loseSleepWaiting / 10) * hackloEffect )

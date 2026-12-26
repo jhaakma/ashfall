@@ -188,22 +188,28 @@ end
 
 ---Check if a given reference is a source of debris
 function Debris.isDebrisSource(reference)
-    local waterPlants = {
-        flora_kelp_01 = true,
-        flora_kelp_02 = true,
-        flora_kelp_03 = true,
-        flora_kelp_04 = true,
-        in_cave_plant00 = true,
-        in_cave_plant01 = true
-    }
     return Activator.registeredActivators.tree:isActivator(reference)
         or Activator.registeredActivators.deadTree:isActivator(reference)
         or Activator.registeredActivators.stoneSource:isActivator(reference)
-        or waterPlants[reference.object.id:lower()]
+        or branchConfig.waterPlantIds[reference.object.id:lower()]
 end
 
 ---@param debrisSourceRef tes3reference
 function Debris.getBranchGroup(debrisSourceRef)
+    -- Stone sources have their own yield, independent of regional wood rules.
+    if Activator.registeredActivators.stoneSource:isActivator(debrisSourceRef) then
+        return branchConfig.activatorTypeGroups.stoneSource
+    end
+    local sourceId = debrisSourceRef.object.id:lower()
+    if branchConfig.waterPlantIds[sourceId] then
+        return branchConfig.branchGroups.flint_kelp
+    end
+    for _, pattern in ipairs(branchConfig.waterPlantPatterns) do
+        if string.find(sourceId, pattern) then
+            return branchConfig.branchGroups.flint_kelp
+        end
+    end
+
     local branchGroup = Debris._getBranchTypeBytreeId(debrisSourceRef)
                      or Debris._getBranchTypeBytreeIdPattern(debrisSourceRef)
                      or Debris._getBranchGroupFromRegion(debrisSourceRef)
@@ -254,7 +260,7 @@ end
 ---@param debrisSourceRef tes3reference
 function Debris._getBranchTypeBytreeIdPattern(debrisSourceRef)
     logger:debug("Attempting to get type from pattern for id of %s", debrisSourceRef.object.id)
-    for pattern, branchGroup in pairs(branchConfig.patternMapping) do
+    for pattern, branchGroup in pairs(branchConfig.woodPatterns) do
         local lowerId = debrisSourceRef.object.id:lower()
         if string.find(lowerId, pattern) then
             branchConfig.idMapping[lowerId] = branchGroup

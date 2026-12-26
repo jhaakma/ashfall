@@ -46,6 +46,8 @@ end
 
 local function callUpdates()
     if not tes3.player then return end
+    -- MWSE can resume simulate timers before dispatching menuExit.
+    if needs.tiredness.hasPendingVanillaRest() then return end
     local hoursPassed = getHoursPassed()
     local interval = getInterval(hoursPassed)
     common.data.lastTimeScriptsUpdated = hoursPassed

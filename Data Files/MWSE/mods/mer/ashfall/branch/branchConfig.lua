@@ -159,21 +159,30 @@ this.textureMapping = {
     ['tx_bark_05'] = this.branchGroups.westGash
 }
 
-this.patternMapping = {
+this.woodPatterns = {
     _ac_ = this.branchGroups.azurasCoast,
     _ai_ = this.branchGroups.ascadianIsles,
     _bc_ = this.branchGroups.bitterCoast,
     _al_ = this.branchGroups.ashlands,
     _gl_ = this.branchGroups.grazelands,
     _wg_ = this.branchGroups.westGash,
-    terrain_rock = this.branchGroups.flint_stone,
-    terrain_ashland_rock = this.branchGroups.flint_stone,
+}
 
-    flora_kelp = this.branchGroups.flint_kelp,
-    in_cave_plant00 = this.branchGroups.flint_kelp,
-    in_cave_plant10 = this.branchGroups.flint_kelp,
-    kollop_ = this.branchGroups.flint_kelp,
-    barnacles = this.branchGroups.flint_kelp,
+this.waterPlantIds = {
+    flora_kelp_01 = true,
+    flora_kelp_02 = true,
+    flora_kelp_03 = true,
+    flora_kelp_04 = true,
+    in_cave_plant00 = true,
+    in_cave_plant01 = true,
+}
+
+this.waterPlantPatterns = {
+    "flora_kelp",
+    "in_cave_plant00",
+    "in_cave_plant10",
+    "kollop_",
+    "barnacles",
 }
 
 this.idMapping = {
