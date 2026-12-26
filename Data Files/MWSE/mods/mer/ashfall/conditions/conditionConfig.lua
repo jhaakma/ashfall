@@ -341,18 +341,16 @@ conditions.blightness = Condition:new{
                         ---@diagnostic disable-next-line
                         mwscript.addSpell({ reference = tes3.player, spell = newBlight })
 
-                        stateData.spell = newBlight
-                        self:showUpdateMessages()
+                        -- Exposure resets immediately. The disease lasts until cured,
+                        -- so it must stay outside the condition spell cleanup.
+                        local spell = tes3.getObject(newBlight)
+                        if spell then
+                            self:showUpdateMessages(string.format("You have contracted %s.", spell.name))
+                        end
                     end
                 end
                 self:setValue(0)
             end
-        end
-    end,
-    getCurrentStateMessage = function(self)
-        local spell = self:getCurrentSpellObj()
-        if spell then
-            return string.format("You have contracted %s.", spell.name)
         end
     end,
     hasSpell = function(self)

@@ -51,7 +51,7 @@ function Condition:scaleSpellValues()
     for _, stateEffect in ipairs(state.effects) do
         for _, spellEffect in ipairs(spell.effects) do
             local idMatches = spellEffect.id == stateEffect.id
-            local attributeMatches = (spellEffect.attribute == stateEffect.attribute) or not stateEffect.atribute
+            local attributeMatches = stateEffect.attribute == nil or spellEffect.attribute == stateEffect.attribute
             local hasAmount = stateEffect.amount ~= nil
 
             local doScale = idMatches
@@ -87,13 +87,13 @@ function Condition:conditionChanged(newState)
     self:updateConditionEffects(newState)
 end
 
-function Condition:showUpdateMessages()
+function Condition:showUpdateMessages(message)
     if (
         self:isActive() and
         ( tes3.player.data.Ashfall.fadeBlock ~= true ) and
         ( self.showMessageOption == nil or config[self.showMessageOption] == true )
     ) then
-        local message = self:getCurrentStateMessage()
+        message = message or self:getCurrentStateMessage()
         if message then
             tes3.messageBox(message)
         end

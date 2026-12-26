@@ -92,10 +92,6 @@ end
 
 
 
-local function isPlayerHot(thisHeat)
-    return common.data.baseTemp + (thisHeat or 0) > 0
-end
-
 local function isTempLimitHot(thisHeat)
     return common.data.tempLimit + thisHeat > 0
 end
@@ -227,18 +223,10 @@ local function getInternalChangeMultiplier(interval)
     --coverage
     --Sleeping?
     local result = 1
+    local warming = common.data.tempLimit > common.data.temp
     for _, multiplier in ipairs(this.rateMultipliers) do
-        local addMultiplier = (
-            ( isPlayerHot() and multiplier.coolingOnly ~= true ) or
-            ( not isPlayerHot() and multiplier.warmingOnly ~= true )
-        )
-        if addMultiplier then
-
-            if not common.data[multiplier.id] then
-                --logger:error("common.data.%s not found", multiplier.id)
-            else
-                result = result * common.data[multiplier.id]
-            end
+        if (warming and not multiplier.coolingOnly) or (not warming and not multiplier.warmingOnly) then
+            result = result * (common.data[multiplier.id] or 1)
         end
     end
 
