@@ -120,23 +120,20 @@ local function activateRestMenu (e)
         labelText.text = "You must find a bed or go indoors to rest."
     end
 
+    local waiting = mustWait or doForceWait
+    local action = waiting and "wait" or "rest"
     if ( tempLimit < coldRestLimit ) or ( tempLimit > hotRestLimit ) then
         labelText.text = string.format("It is too %s to %s, you must find shelter!",
-            ( tempLimit < 0 and "cold" or "hot"),
-            ( mustWait and "rest" or "wait" )
+            ( tempLimit < 0 and "cold" or "hot"), action
         )
         hideSleepItems(restMenu)
     elseif hunger:getValue() > hunger.states.starving.min then
-        labelText.text = string.format("You are too hungry to %s.",
-            ( mustWait and "wait" or "rest")
-        )
+        labelText.text = string.format("You are too hungry to %s.", action)
         hideSleepItems(restMenu)
     elseif thirst:getValue() > thirst.states.dehydrated.min then
-        labelText.text = string.format("You are too thirsty to %s.",
-            ( mustWait and "wait" or "rest")
-        )
+        labelText.text = string.format("You are too thirsty to %s.", action)
         hideSleepItems(restMenu)
-    elseif tiredness:getValue() > tiredness.states.exhausted.min and mustWait then
+    elseif waiting and tiredness:getValue() >= tiredness.states.exhausted.min then
         labelText.text = "You are too tired to wait, you must find a bed."
         hideSleepItems(restMenu)
     end
@@ -178,14 +175,40 @@ function this.hasPendingVanillaRest()
     return restPending
 end
 
-event.register("loaded", function()
+local function tirednessGain(hours, rate)
+    local raceMulti = tes3.mobilePlayer.werewolf and werewolfSleepMulti or 1
+    return hours * (rate / 10) * (common.data.hackloTeaEffect or 1) * raceMulti
+end
+
+-- Simulation is paused in the wait menu. Predict the threshold using elapsed
+-- game time, leaving all actual need changes to the single menuExit update.
+local function checkWaitExhaustion()
+    if not tes3.mobilePlayer or not tes3.mobilePlayer.waiting or not tiredness:isActive() then return end
+    if common.data.blockNeeds or common.data.blockSleepLoss then return end
+    local elapsed = getHoursPassedAbs() - restStartHours
+    if elapsed <= 0 then return end
+    local gain = tirednessGain(elapsed, config.loseSleepWaiting)
+    if tiredness:getValue() + gain >= tiredness.states.exhausted.min then
+        tes3.wakeUp()
+    end
+end
+
+local function clearPendingRest()
+    if restPending and not restWasResting then
+        event.unregister("enterFrame", checkWaitExhaustion)
+    end
     restPending = false
-end)
+end
+event.register("loaded", clearPendingRest)
 
 local function onRestStart(e)
+    clearPendingRest()
     restPending = true
     restStartHours = getHoursPassedAbs()
     restWasResting = e.resting
+    if not restWasResting then
+        event.register("enterFrame", checkWaitExhaustion)
+    end
 end
 event.register("calcRestInterrupt", onRestStart)
 
@@ -197,7 +220,6 @@ local function applyRestTiredness(hours, isResting)
     if common.data.blockNeeds or common.data.blockSleepLoss then return end
 
     local currentTiredness   = tiredness:getValue()
-    local hackloEffect       = common.data.hackloTeaEffect or 1      --slows drain
     local tramaRootTeaEffect = common.data.tramaRootTeaEffect or 1   --speeds recovery
 
     if isResting then
@@ -208,12 +230,13 @@ local function applyRestTiredness(hours, isResting)
             local newTiredness = currentTiredness - ( hours * (config.gainSleepRate / 10) * tramaRootTeaEffect )
             currentTiredness = math.max(newTiredness, tiredness.states.rested.min)
         end
-    else                    --waiting: lose sleep
-        currentTiredness = currentTiredness + ( hours * (config.loseSleepWaiting / 10) * hackloEffect )
-    end
-
-    if tes3.mobilePlayer.werewolf then
-        currentTiredness = currentTiredness * werewolfSleepMulti
+    elseif currentTiredness < tiredness.states.exhausted.min then
+        -- A single game-hour step can overshoot the exhaustion threshold.
+        currentTiredness = currentTiredness + tirednessGain(hours, config.loseSleepWaiting)
+        if currentTiredness >= tiredness.states.exhausted.min then
+            currentTiredness = tiredness.states.exhausted.min
+            tes3.messageBox({ message = "You are exhausted.", buttons = { "Okay" } })
+        end
     end
     tiredness:setValue(math.clamp(currentTiredness, 0, 100))
 end
@@ -224,7 +247,7 @@ end
 --is the single point where the rest's hours are accounted for.
 local function onRestFinished()
     if not restPending then return end
-    restPending = false
+    clearPendingRest()
     local delta = getHoursPassedAbs() - restStartHours
     applyRestTiredness(delta, restWasResting)
     event.trigger("Ashfall:RestFinished", { hours = delta, isResting = restWasResting })
@@ -328,12 +351,9 @@ function this.calculate(scriptInterval, forceUpdate)
 
 
     local currentTiredness = tiredness:getValue()
-    local loseSleepRate = config.loseSleepRate / 10
     local gainSleepRate = config.gainSleepRate / 10
     local gainSleepBed = config.gainSleepBed / 10
 
-    --slows tiredness drain
-    local hackloEffect = common.data.hackloTeaEffect or 1
     --speeds up tiredness recovery while sleeping
     local tramaRootTeaEffect = common.data.tramaRootTeaEffect or 1
 
@@ -368,11 +388,7 @@ function this.calculate(scriptInterval, forceUpdate)
         end
     --Normal time
     else
-        currentTiredness = currentTiredness + ( scriptInterval * loseSleepRate * hackloEffect * werewolfSleepMulti )
-    end
-    --werewolf
-    if tes3.mobilePlayer.werewolf then
-        currentTiredness = currentTiredness * werewolfSleepMulti
+        currentTiredness = currentTiredness + tirednessGain(scriptInterval, config.loseSleepRate)
     end
     currentTiredness = math.clamp(currentTiredness, 0, 100)
     tiredness:setValue(currentTiredness)

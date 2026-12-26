@@ -88,12 +88,12 @@ end
 ---@field isSleeping boolean
 ---@field isWaiting boolean
 ---@field recoveringFatigue boolean
----@field cellBranchList table<string, boolean>
+---@field cellBranchList table<string, true|"minerals"> Cells with all debris or only stone and flint processed
 ---@field teaDrank string
 ---@field teaBuffTimeLeft number
 ---@field lastTeaBuffUpdated number
 ---@field stewWarmEffect number
----@field blockForFade boolean
+---@field fadeBlock boolean
 ---@field mealTime number
 ---@field mealBuff number
 ---@field blockNeeds boolean

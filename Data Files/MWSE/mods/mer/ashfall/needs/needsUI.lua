@@ -82,8 +82,8 @@ this.UIData = {
         name = "Tiredness",
         getTooltip = function()
             return string.format(
-                ("Tiredness drains over time, and recovers while resting. " ..
-                "Sleep in a bed or bedroll to recover tiredness faster. " ..
+                ("Tiredness increases while awake and decreases while resting. " ..
+                "Sleep in a bed or bedroll to recover faster. " ..
                 "Your current tiredness level is %d%%. %s"),
                 conditionConfig.tiredness:getValue(),
                 conditionConfig.tiredness:getCurrentStateMessage())

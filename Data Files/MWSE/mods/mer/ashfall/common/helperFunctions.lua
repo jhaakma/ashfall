@@ -453,8 +453,8 @@ end
 function this.fadeTimeOut( hoursPassed, secondsTaken, callback )
     local function fadeTimeIn()
         this.enableControls()
-        callback()
         tes3.player.data.Ashfall.fadeBlock = false
+        callback()
     end
     tes3.player.data.Ashfall.fadeBlock = true
     tes3.fadeOut({ duration = 0.5 })

@@ -81,7 +81,7 @@ local function applyThirstDamage()
         tes3.mobilePlayer.health.current > 0 and
         thirst:getValue() >= thirst.max and
         config.needsCanKill == true and
-        common.data.blockForFade ~= true
+        common.data.fadeBlock ~= true
     )
     if doDamage then
         local damage = math.max(1, tes3.mobilePlayer.health.current / 10)
@@ -91,6 +91,12 @@ local function applyThirstDamage()
     end
 end
 event.register("loaded", function()
+    -- The timers that normally release these locks are cancelled on load.
+    passedOut = false
+    if common.data.fadeBlock then
+        common.data.fadeBlock = false
+        common.helper.enableControls()
+    end
     timer.start{
         callback = applyThirstDamage,
         type = timer.real,

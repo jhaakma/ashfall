@@ -4,10 +4,17 @@ local config = require("mer.ashfall.config").config
 local conditionConfig = common.staticConfigs.conditionConfig
 
 
+local baseHealthCache
+event.register("loaded", function()
+    -- A previous character's pending restore must never change the new player's base HP.
+    baseHealthCache = nil
+end)
+
 local function getMaxHealth()
     local minHeath = common.data and config.needsCanKill and 0 or 1
     local multiplier = conditionConfig.hunger:getStatMultiplier()
-    local maxHealth = tes3.mobilePlayer.health.base
+    -- The rest menu temporarily sets base HP to the hunger cap itself.
+    local maxHealth = baseHealthCache or tes3.mobilePlayer.health.base
     local limit = math.max( minHeath, math.floor( maxHealth * multiplier ) )
     return limit
 end
@@ -25,7 +32,6 @@ local function getMaxFatigue()
     return math.max(minFatigue, math.floor(maxFatigue * multiplier) )
 end
 
-local baseHealthCache
 local function calcHealth()
     --Health, including rest until healed bullshit
     if baseHealthCache then
