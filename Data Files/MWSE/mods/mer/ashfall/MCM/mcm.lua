@@ -252,7 +252,7 @@ local function registerModConfig()
 
             categoryFeatures:createYesNoButton{
                 label = "Enable Dynamic Branch Placement",
-                description = "Loose branches will spawn near trees, which can be picked up for firewood. May cause a slight delay on cell change on lower end systemss. Disable this if you experience performance issues.",
+                description = "Spawn loose branches near trees for firewood. Turning this off stops new branches and regrowth. Existing branches, stones and flint are unaffected.",
                 variable = mwse.mcm.createTableVariable{ id = "enableBranchPlacement", table = config }
             }
 
@@ -477,7 +477,7 @@ local function registerModConfig()
             categorySleep:createSlider{
                 label = "Tiredness Rate",
                 description = string.format(
-                    "Determines how much tiredness you gain per hour. When set to 10, you lose 1%% tiredness every hour. "
+                    "At 10, tiredness increases by 1%% per hour while awake. "
                     .."\n\nThe default tiredness rate is %s.",
                     common.defaultValues.loseSleepRate
                 ),
@@ -490,7 +490,7 @@ local function registerModConfig()
             categorySleep:createSlider{
                 label =  "Tiredness Rate (Waiting)",
                 description = string.format(
-                    "Determines how much tiredness you gain per hour while waiting. When set to 10, you lose 1%% tiredness every hour. "
+                    "At 10, tiredness increases by 1%% per hour while waiting. "
                     .."\n\nThe default tiredness (waiting) rate is %s.",
                     common.defaultValues.loseSleepWaiting
                 ),
@@ -504,8 +504,7 @@ local function registerModConfig()
             categorySleep:createSlider{
                 label = "Sleep Rate (Ground)",
                 description = string.format(
-                    "Determines how much tiredness you recover per hour while resting on the ground. "
-                    .."When set to 10, you gain 1%% tiredness every hour. "
+                    "At 10, tiredness decreases by 1%% per hour while resting on the ground. "
                     .."\n\nThe default sleep rate (ground) is %s.",
                     common.defaultValues.gainSleepRate
                 ),
@@ -518,8 +517,7 @@ local function registerModConfig()
             categorySleep:createSlider{
                 label = "Sleep Rate (Bed)",
                 description = string.format(
-                    "Determines how much tiredness you recover per hour while resting while using a bed. "
-                    .."When set to 10, you gain 1%% tiredness every hour. "
+                    "At 10, tiredness decreases by 1%% per hour while resting in a bed. "
                     .."\n\nThe default sleep rate (bed) is %s.",
                     common.defaultValues.gainSleepBed
                 ),

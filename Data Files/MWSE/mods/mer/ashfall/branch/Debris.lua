@@ -39,6 +39,7 @@ end
 
 ---@param branch tes3reference
 function Debris:restoreDebris(branch)
+    if not config.enableBranchPlacement then return end
     if branch.disabled and branch.data.lastPickedUp then
         local now = tes3.getSimulationTimestamp()
         logger:debug("Now: %s", now)
@@ -53,7 +54,7 @@ function Debris:restoreDebris(branch)
 end
 
 function Debris:restoreDebrisInCell(cell)
-    if not Debris.checkCellProcessed(cell) then
+    if not config.enableBranchPlacement or not Debris.checkCellProcessed(cell) then
         logger:debug("Cell %s has not been processed yet, skipping", cell.id)
         return
     end
@@ -64,15 +65,17 @@ function Debris:restoreDebrisInCell(cell)
     end
 end
 
----Register derbis sources for processing in this cell
+---Register debris sources for processing in this cell
 function Debris:registerDebrisSources(cell)
-    if Debris.checkCellProcessed(cell) then
+    local mineralsOnly = common.data.cellBranchList[cell.editorName:lower()] == "minerals"
+    if Debris.checkCellProcessed(cell) or (mineralsOnly and not config.enableBranchPlacement) then
         logger:debug("Cell %s has already been processed, skipping", cell.editorName)
         return
     end
 
     for reference in cell:iterateReferences(tes3.objectType.static) do
-        if Debris.isDebrisSource(reference) then
+        local isSource, isWood = Debris.isDebrisSource(reference)
+        if isSource and ((isWood and config.enableBranchPlacement) or (not isWood and not mineralsOnly)) then
             logger:debug("Adding %s to processor", reference.id)
             Debris.processor:add(reference)
         end
@@ -166,7 +169,8 @@ end
 
 function Debris.setCellProcessed(cell)
     local cellId = cell.editorName:lower()
-    common.data.cellBranchList[cellId] = true
+    -- Preserve existing saves' true marker. Re-enabling branches should only add wood.
+    common.data.cellBranchList[cellId] = config.enableBranchPlacement and true or "minerals"
 end
 
 function Debris.rollForNone(branchGroup)
@@ -186,12 +190,18 @@ function Debris.isDebris(reference)
     return branchConfig.branchIds[reference.object.id:lower()]
 end
 
----Check if a given reference is a source of debris
+---@return boolean isSource
+---@return boolean isWood
 function Debris.isDebrisSource(reference)
-    return Activator.registeredActivators.tree:isActivator(reference)
-        or Activator.registeredActivators.deadTree:isActivator(reference)
-        or Activator.registeredActivators.stoneSource:isActivator(reference)
-        or branchConfig.waterPlantIds[reference.object.id:lower()]
+    if Activator.registeredActivators.stoneSource:isActivator(reference)
+        or branchConfig.waterPlantIds[reference.object.id:lower()] then
+        return true, false
+    end
+    if Activator.registeredActivators.tree:isActivator(reference)
+        or Activator.registeredActivators.deadTree:isActivator(reference) then
+        return true, true
+    end
+    return false, false
 end
 
 ---@param debrisSourceRef tes3reference

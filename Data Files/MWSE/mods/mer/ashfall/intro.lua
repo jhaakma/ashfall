@@ -11,11 +11,14 @@ local charGenValues = {
     charGenFinished = -1
 }
 
-function this.doNeeds(needs)
-    for setting, value in pairs(needs) do
-        logger:debug("Setting %s to %s", setting, value)
-        config[setting] = value
-    end
+local function setNeedsEnabled(enabled)
+    config.enableTemperatureEffects = enabled
+    config.enableHunger = enabled
+    config.enableThirst = enabled
+    config.enableTiredness = enabled
+    config.enableSickness = enabled
+    config.enableBlight = enabled
+    config.enableEnvironmentSickness = enabled
     event.trigger("Ashfall:UpdateHUD")
     event.trigger("Ashfall:UpdateNeedsUI")
 end
@@ -57,14 +60,7 @@ function this.doDefaultSettings()
     config.manualTimeScale = common.defaultValues.manualTimeScale
     this.doTimeScale()
     this.doOverrides()
-    this.doNeeds({
-        enableTemperatureEffects = true,
-        enableHunger = true,
-        enableThirst = true,
-        enableTiredness = true,
-        enableSickness = true,
-        enableBlightness = true,
-    })
+    setNeedsEnabled(true)
     config.save()
 end
 
@@ -89,14 +85,7 @@ function this.doVanillaSettings()
     config.doIntro = false
     config.overrideTimeScale = false
     config.overrideFood = false
-    this.doNeeds({
-        enableTemperatureEffects = true,
-        enableHunger = true,
-        enableThirst = true,
-        enableTiredness = true,
-        enableSickness = true,
-        enableBlightness = true,
-    })
+    setNeedsEnabled(true)
     config.save()
 end
 function this.confirmVanillaSettings()
@@ -114,14 +103,7 @@ function this.disableAshfall()
     config.doIntro = false
     config.overrideTimeScale = false
     config.overrideFood = false
-    this.doNeeds({
-        enableTemperatureEffects = false,
-        enableHunger = false,
-        enableThirst = false,
-        enableTiredness = false,
-        enableSickness = false,
-        enableBlightness = false,
-    })
+    setNeedsEnabled(false)
     config.save()
 end
 
