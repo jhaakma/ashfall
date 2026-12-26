@@ -240,45 +240,70 @@ local NormalsHack = require("mer.ashfall.clay.Util.NormalsHack")
 
 ---@param recipe Ashfall.PotteryRecipe
 function PotteryWheel:startSpinning(recipe)
-    self.data.itemBeingProcessed = recipe.id
-    --Remove clay
+    -- Validate the animation before locking controls or blocking saves.
+    local clayAmount = self:getClayAmount()
     self:setClayAmount(0)
     self:updateVisuals()
+    local ok, data = pcall(function()
+        self:attachAnimNode(recipe)
+        local animMesh = self:getAttachNode():getObjectByName("Ashfall_ClayAnimMesh")
+        local meshData = assert(animMesh.children[1].data, "Missing wheel animation geometry")
+        self:spin()
+        return meshData
+    end)
+    if not ok then
+        logger:error("Cannot start pottery wheel: %s", data)
+        self:setClayAmount(clayAmount)
+        self:updateVisuals()
+        return
+    end
 
-    --disable player controls
+    self.data.itemBeingProcessed = recipe.id
+    self:setAnimatingState(true)
     common.helper.disableControls()
     tes3.mobilePlayer.mouseLookDisabled = false
     blockSave()
 
-    --Start animation
-    self:attachAnimNode(recipe)
-    self:spin()
-
-    local attachNode = self:getAttachNode()
-    local animMesh = attachNode and attachNode:getObjectByName("Ashfall_ClayAnimMesh")
-    local data = (animMesh).children[1].data --[[@as niTriShapeData]]
     local function fixNormals()
         NormalsHack.fixNormals(data)
     end
+    local completionTimer
+    local cleanup
     local function onInvalidated(e)
         if e.object == self.reference then
-            event.unregister("simulate", fixNormals)
+            cleanup()
+        end
+    end
+    local function onLoaded()
+        -- MWSE has already discarded the timer and replaced the player.
+        completionTimer = nil
+        cleanup(true)
+    end
+    cleanup = function(loaded)
+        unblockSave()
+        event.unregister("simulate", fixNormals)
+        event.unregister("objectInvalidated", onInvalidated)
+        event.unregister("loaded", onLoaded)
+        if completionTimer then
+            completionTimer:cancel()
+            completionTimer = nil
+        end
+        if not loaded and tes3.mobilePlayer then
+            common.helper.enableControls()
         end
     end
 
     event.register("simulate", fixNormals)
     event.register("objectInvalidated", onInvalidated)
+    event.register("loaded", onLoaded)
 
-    self:setAnimatingState(true)
-    timer.start{
+    completionTimer = timer.start{
         type = timer.real,
         duration = PotteryWheel.SPIN_DURATION,
         callback = function()
+            completionTimer = nil
+            cleanup()
             logger:debug("Spinning wheel processing complete: %s", self.reference.id)
-            common.helper.enableControls()
-            unblockSave()
-            event.unregister("simulate", fixNormals)
-            event.unregister("objectInvalidated", onInvalidated)
             self:setAnimatingState(false)
             self:replaceAnimMeshWithItem()
             common.skills.pottery:exercise(recipe.difficulty)
@@ -333,8 +358,7 @@ function PotteryWheel:openMoldingMenu()
                     logger:error("No recipe found for selected shape id: %s", results.selectedShapeId)
                     return
                 end
-                local clayAmount = recipe.clayAmount
-                self:addClay(-clayAmount)
+                if self:getClayAmount() ~= recipe.clayAmount then return end
                 self:startSpinning(recipe)
             end)
         end,
@@ -352,7 +376,7 @@ function PotteryWheel:takeClay()
         count = clayAmount,
         playSound = true,
     }
-    if self.data.isClayTempered then
+    for _ = 1, self.data.isClayTempered and clayAmount or 0 do
         local itemData = tes3.addItemData{
             to = tes3.player,
             item = RawClay.rawClayId,

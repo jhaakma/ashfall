@@ -313,12 +313,16 @@ function BrickShed.destroyCallback(_, e)
 end
 
 ---Find a nearby brick shed reference
+---@param requireSpace? boolean
 ---@return Ashfall.BrickShed|nil
-function BrickShed.getNearby(maxDistance)
+function BrickShed.getNearby(maxDistance, requireSpace)
     for _, cell in pairs(tes3.getActiveCells()) do
         for ref in cell:iterateReferences{ tes3.objectType.activator} do
             if BrickShed.isBrickShed(ref.baseObject.id) and ref.position:distance(tes3.player.position) < (maxDistance or 2000) then
-                return BrickShed:new(ref)
+                local shed = BrickShed:new(ref)
+                if shed and (not requireSpace or shed:hasCapacity()) then
+                    return shed
+                end
             end
         end
     end

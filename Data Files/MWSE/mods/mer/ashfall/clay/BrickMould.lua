@@ -2,8 +2,6 @@ local common = require("mer.ashfall.common.common")
 local logger = common.createLogger("BrickMould")
 local RawClay = require("mer.ashfall.clay.RawClay")
 local BrickShed = require("mer.ashfall.items.brickShed")
-local CraftingFramework = require("CraftingFramework")
-local Async = require("CraftingFramework.util.Async")
 
 ---@class Ashfall.Clay.BrickMould
 local BrickMould = {
@@ -24,16 +22,18 @@ function BrickMould.isMould(item)
 end
 
 function BrickMould.craftBrick(mouldRef)
+    local attachClayNode = mouldRef.sceneNode and mouldRef.sceneNode:getObjectByName("ATTACH_CLAY")
+    if not attachClayNode then return end
     --remove clay from player inventory
-    common.helper.removeItem{
+    local removed = common.helper.removeItem{
         reference = tes3.player,
         item = RawClay.rawClayId,
         count = 1,
         playSound = false,
     }
+    if removed ~= 1 then return end
     --create unfired brick reference at ATTACH_CLAY position
-    local attachClayNode = mouldRef.sceneNode:getObjectByName("ATTACH_CLAY")
-    tes3.createReference{
+    local brick = tes3.createReference{
         object = "ashfall_brick_raw_01",
         position = attachClayNode.worldTransform.translation,
         orientation = mouldRef.orientation,
@@ -44,6 +44,7 @@ function BrickMould.craftBrick(mouldRef)
         reference = tes3.player,
         sound = "corpDRAG"
     }
+    return brick
 end
 
 ---Check if there's aready a clay brick at the ATTACH_CLAY position of the mould
@@ -104,91 +105,60 @@ end
 
 
 function BrickMould.startCrafting(mouldRef)
-    local brickShed = BrickShed.getNearby(1000)
-    if not brickShed then
-        logger:error("No nearby brick shed found when starting brick mould crafting")
-        tes3.messageBox("You need to be near a Brick Shed to craft bricks.")
-        return
+    local safeRef = tes3.makeSafeObjectHandle(mouldRef)
+    local pending
+    local function finishCrafting()
+        event.unregister("keyDown", finishCrafting)
+        event.unregister("load", finishCrafting)
+        if pending then
+            pending:cancel()
+            pending = nil
+        end
+        BrickMould.hideBrickCraftingUI()
+        common.helper.enableControls()
+    end
+
+    local function craft()
+        pending = nil
+        if not safeRef or not safeRef:valid() then return finishCrafting() end
+        if not BrickShed.getNearby(1000, true) then
+            tes3.messageBox("You need a nearby Brick Shed with free space.")
+            return finishCrafting()
+        end
+        if RawClay.getPlayerClayInInventory() <= 0 then
+            tes3.messageBox("You have no raw clay to craft bricks.")
+            return finishCrafting()
+        end
+        local brick = BrickMould.craftBrick(mouldRef)
+        if not brick then return finishCrafting() end
+        local safeBrick = tes3.makeSafeObjectHandle(brick)
+        pending = timer.start{
+            type = timer.real,
+            duration = BrickMould.CRAFT_SECONDS_PLACEMENT,
+            callback = function()
+                pending = nil
+                if not safeRef:valid() or not safeBrick or not safeBrick:valid() then return finishCrafting() end
+                -- Leave the physical brick on the mould if storage became unavailable.
+                local shed = BrickShed.getNearby(1000, true)
+                if not shed or not shed:hasCapacity() then return finishCrafting() end
+                shed:addBricks(1)
+                brick:disable()
+                brick:delete()
+                tes3.playSound{ reference = tes3.player, soundPath = "ashfall/brick_lo.wav" }
+                pending = timer.start{
+                    type = timer.real,
+                    duration = BrickMould.CRAFT_SECONDS_MOVE,
+                    callback = craft,
+                }
+            end,
+        }
     end
 
     common.helper.disableControls()
     tes3.mobilePlayer.mouseLookDisabled = false
     BrickMould.showBrickCraftingUI()
-
-
-    local function finishCrafting()
-        logger:debug("Brick crafting cancelled")
-        BrickMould.hideBrickCraftingUI()
-        common.helper.enableControls()
-    end
-
-
-    local safeRef = tes3.makeSafeObjectHandle(mouldRef)
-
-    local function craft()
-        local async = Async:new()
-        async.finish = function()
-            finishCrafting()
-            async.isCancelled = true
-        end
-
-        local function f()
-            if not async.isCancelled then
-                tes3.messageBox("Finished Crafting.")
-                async:cancel()
-            end
-            event.unregister("keyDown", f)
-        end
-        event.register("keyDown", f)
-        async:step("placeBrick", function(next, cancel)
-            logger:debug("Placing unfired brick at attach position: %s", os.clock())
-            if not safeRef:valid() then
-                logger:error("Mould reference is no longer valid during crafting.")
-                cancel()
-                return
-            end
-            BrickMould.craftBrick(mouldRef)
-        end)
-        async:wait{ type = timer.real, duration = BrickMould.CRAFT_SECONDS_PLACEMENT }
-        async:step("moveToShed", function(next, cancel)
-            logger:debug("Moving crafted brick to shed")
-            if not safeRef:valid() then
-                logger:error("Mould reference is no longer valid during crafting.")
-                cancel()
-                return
-            end
-            local brickRef = BrickMould.findBrickAtAttachPosition(mouldRef)
-            if not brickRef then
-                logger:error("Crafted brick reference not found at attach position.")
-                cancel()
-                return
-            end
-            brickRef:disable()
-            brickRef:delete()
-            logger:debug("brick ref deleted at %s", os.clock())
-
-            brickShed:addBricks(1)
-            tes3.playSound{
-                reference = tes3.player,
-                soundPath = "ashfall/brick_lo.wav"
-            }
-        end)
-        async:step("checkIngredients", function(next, cancel)
-            logger:debug("Checking for raw clay in inventory")
-            local clayCount = RawClay.getPlayerClayInInventory()
-            if clayCount <= 0 then
-                tes3.messageBox("You have no raw clay to craft bricks.")
-                cancel()
-                return
-            end
-        end)
-        async:wait{ type = timer.real, duration = BrickMould.CRAFT_SECONDS_MOVE }
-        async:step("repeat", function(next)
-            craft()
-        end)
-        async:start()
-    end
-
+    event.register("keyDown", finishCrafting)
+    event.register("load", finishCrafting)
     craft()
 end
 
@@ -211,7 +181,7 @@ function BrickMould.onActivate(e)
             {
                 text = "Make Bricks (Auto)",
                 enableRequirements = function()
-                    return BrickShed.getNearby(1000) ~= nil
+                    return BrickShed.getNearby(1000, true) ~= nil
                         and RawClay.getPlayerClayInInventory() > 0
                 end,
                 tooltip = function()
@@ -225,8 +195,8 @@ function BrickMould.onActivate(e)
                     if RawClay.getPlayerClayInInventory() <= 0 then
                         table.insert(missing, "- 1x Raw Clay")
                     end
-                    if not BrickShed.getNearby(1000) then
-                        table.insert(missing, "- A nearby Brick Shed")
+                    if not BrickShed.getNearby(1000, true) then
+                        table.insert(missing, "- A nearby Brick Shed with free space")
                     end
                     return {
                         header = "Missing requirements:",
