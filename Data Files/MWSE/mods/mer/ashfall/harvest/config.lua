@@ -251,7 +251,7 @@ config.activatorHarvestData = {
             { id = "ashfall_plant_fibre", count = 15, chance = 1.0 },
         },
         sound ="ashfall\\chopveg.wav",
-        swingsNeeded = 0.5,  -- Instant harvest: always 1 swing
+        swingsNeeded = 1.25,
         destructionLimitConfig = {
             min = 8,
             minHeight = 50,
