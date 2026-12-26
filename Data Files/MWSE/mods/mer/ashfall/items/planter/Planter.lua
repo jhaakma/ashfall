@@ -395,19 +395,18 @@ function Planter:doRainWater(hoursPassed)
     end
 end
 
+-- A long interval can include both watered and dry hours.
+function Planter:progressHours(hoursPassed, waterPerHour, multiplier, remaining)
+    if not self:hasWater() or hoursPassed <= 0 then return hoursPassed end
+    local wateredHours = math.min(hoursPassed, self.waterAmount / waterPerHour, remaining / multiplier)
+    self:reduceWater(wateredHours * waterPerHour)
+    return hoursPassed + wateredHours * (multiplier - 1)
+end
+
 function Planter:grow(hoursPassed)
-    self.logger:trace("Growing plant, hours passed: %s", hoursPassed)
-    local growthAmount = hoursPassed / self.UNWATERED_HOURS_TO_GROW
-    if self:hasWater() then
-        growthAmount = growthAmount * self.WATER_GROWTH_MULTI
-        self.logger:trace("Watered growth: %s", growthAmount)
-        local waterUsed = hoursPassed * self.WATER_PER_GROWTH_HOUR
-        self.logger:trace("Water used: %s", waterUsed)
-        self.waterAmount = math.max(self.waterAmount - waterUsed, 0)
-        self:updateDirtWater()
-    else
-        self.logger:trace("Unwatered growth amount: %s", growthAmount)
-    end
+    local remaining = (1 - self.plantProgress) * self.UNWATERED_HOURS_TO_GROW
+    local growthAmount = self:progressHours(hoursPassed, self.WATER_PER_GROWTH_HOUR,
+        self.WATER_GROWTH_MULTI, remaining) / self.UNWATERED_HOURS_TO_GROW
     self.plantProgress = math.clamp(self.plantProgress + growthAmount, 0, 1)
     self:updatePlantMesh()
 end
@@ -437,18 +436,9 @@ function Planter:recover(hoursPassed)
     if self:readyToHarvest() then return end
     if not self:hasPlant() then return end
     self.logger:trace("Recovering plant, hours passed: %s", hoursPassed)
-    local recoverAmount = hoursPassed
-    if self:hasWater() then
-        recoverAmount = hoursPassed * self.WATER_RECOVER_MULTI
-        self.timeUntilHarvestable = self.timeUntilHarvestable - hoursPassed
-        self.logger:trace("Watered recovery amount: %s", recoverAmount)
-        local waterUsed = hoursPassed * self.WATER_PER_RECOVERY_HOUR
-        self.logger:trace("Water used: %s", waterUsed)
-        self:reduceWater(waterUsed)
-    else
-        self.logger:trace("Unwatered recovery amount: %s", recoverAmount)
-    end
-    self.timeUntilHarvestable = self.timeUntilHarvestable - recoverAmount
+    local recoverAmount = self:progressHours(hoursPassed, self.WATER_PER_RECOVERY_HOUR,
+        self.WATER_RECOVER_MULTI, self.timeUntilHarvestable)
+    self.timeUntilHarvestable = math.max(0, self.timeUntilHarvestable - recoverAmount)
 end
 
 ---Reduce the water in the planter by a given amount

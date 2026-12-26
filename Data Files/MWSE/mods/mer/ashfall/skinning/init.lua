@@ -145,19 +145,31 @@ event.register("attackHit", function(e)
             harvestableHeight = DestructionManager.getRefHeight(target),
             fallSpeed = 1,
             callback = function(reference)
-                logger:debug("Deleting ref")
-                --Grab everything in its inventory. Ignore invisible lights
+                -- Snapshot the stacks before transfer mutates the inventory.
+                local loot = {}
                 ---@param stack tes3itemStack
                 for _, stack in pairs(reference.object.inventory) do
-                    if stack.object.canCarry ~= false then
-                        --Add it to the player's inventory
-                        tes3.addItem{
-                            reference = tes3.player,
-                            item = stack.object,
-                            itemData = stack.variables,
-                            count = stack.count,
-                            showMessage = true
-                        }
+                    if stack.object.canCarry ~= false and stack.count ~= 0 then
+                        table.insert(loot, { item = stack.object, count = math.abs(stack.count) })
+                    end
+                end
+                for _, entry in ipairs(loot) do
+                    -- MWSE moves each copy with its own condition, soul and Lua data.
+                    local moved = tes3.transferItem{
+                        from = reference,
+                        to = tes3.player,
+                        item = entry.item,
+                        count = entry.count,
+                    }
+                    if moved > 0 then
+                        tes3.messageBox("Collected %d %s.", moved, entry.item.name)
+                    end
+                    if moved < entry.count then
+                        logger:warn("Incomplete loot transfer, leaving corpse available")
+                        reference.data.ashfall_skinnable_ingredients = nil
+                        reference.data.ashfallDestroyedHarvestable = nil
+                        reference:enable()
+                        return
                     end
                 end
                 reference:delete()

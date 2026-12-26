@@ -146,6 +146,8 @@ function HarvestService.calcNumHarvested(harvestable)
 
     -- Calculate skill bonus (random amount based on skill)
     local maxBonus = math.ceil(harvestable.count * CONSTANTS.SKILL_BONUS_PERCENT * skillMultiplier)
+    -- Rounding up both halves of an odd yield would grant one extra item.
+    maxBonus = math.min(maxBonus, harvestable.count - baseAmount)
     local skillBonus = math.random(0, maxBonus)
 
     local numHarvested = baseAmount + skillBonus
