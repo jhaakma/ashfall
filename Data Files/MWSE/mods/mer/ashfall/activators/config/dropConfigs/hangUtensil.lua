@@ -25,7 +25,8 @@ return {
     end,
     onDrop = function(campfire, reference)
         local utensilData = common.staticConfigs.utensils[reference.object.id:lower()]
-        if utensilData.type == "cookingPot" then
+        campfire.data.ladle = reference.data and reference.data.ladle
+        if utensilData.type == "cookingPot" and not campfire.data.ladle then
             for ladleId, _ in pairs(common.staticConfigs.ladles) do
                 local ladle = tes3.getObject(ladleId)
                 if ladle then
@@ -52,7 +53,6 @@ return {
             campfire.data.teaProgress = reference.data.teaProgress
             campfire.data.waterType =  reference.data.waterType
             campfire.data.waterHeat = reference.data.waterHeat or 0
-            campfire.data.ladle = reference.data.ladle or campfire.data.ladle
             campfire.data.lastWaterUpdated = nil
             campfire.data.lastBrewUpdated = nil
             campfire.data.lastStewUpdated = nil

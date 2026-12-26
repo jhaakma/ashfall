@@ -30,13 +30,14 @@ return {
     tooltipDisabled = getDisabledText,
     callback = function(reference)
 
-        local capacity = Firewood.getFirewoodCapacity(reference)
+        local capacity = math.min(Firewood.getFirewoodCapacity(reference), Firewood.getFirewoodCount())
+        if capacity < 1 then return end
 
         local safeRef = tes3.makeSafeObjectHandle(reference)
         local eventData = {count = 1}
         common.helper.createSliderPopup{
             label = "How many?",
-            min = 1,
+            min = capacity > 1 and 1 or 0,
             max = capacity,
             jump = 1,
             table = eventData,
@@ -46,17 +47,23 @@ return {
                     logger:warn("Add Firewood menu callback called but reference is no longer valid")
                     return
                 end
-                logger:info("Adding %s firewood to campfire", eventData.count)
                 reference = safeRef:getObject()
+                local count = math.min(eventData.count, Firewood.getFirewoodCapacity(reference))
+                if count < 1 then return end
+                local used = Material.getMaterial("wood"):use(count)
+                local added = 0
+                for _, amount in pairs(used) do
+                    added = added + amount
+                end
+                if added < 1 then return end
+                logger:info("Adding %s firewood to campfire", added)
                 tes3.playSound{
                     reference = tes3.player,
                     sound = "ashfall_add_wood",
                     loop = false
                 }
-                reference.data.fuelLevel = (reference.data.fuelLevel or 0) + Firewood.getWoodFuel() * eventData.count
+                reference.data.fuelLevel = (reference.data.fuelLevel or 0) + Firewood.getWoodFuel() * added
                 reference.data.burned = reference.data.isLit == true
-                local firewoodMaterial = Material.getMaterial("wood")
-                firewoodMaterial:use(eventData.count)
                 event.trigger("Ashfall:UpdateAttachNodes", { reference = reference})
             end
         }

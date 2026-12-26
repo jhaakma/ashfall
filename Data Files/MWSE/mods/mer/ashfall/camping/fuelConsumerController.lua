@@ -39,6 +39,7 @@ local function updateFuelConsumer(fuelConsumer)
             fuelConsumer.data.lastFuelUpdated, timestamp)
         --something fucky happened
         fuelConsumer.data.lastFuelUpdated = timestamp
+        return
     end
 
     fuelConsumer.data.lastFuelUpdated = timestamp
@@ -48,13 +49,15 @@ local function updateFuelConsumer(fuelConsumer)
         local campfireData = Campfire.getCampfire(fuelConsumer.object.id)
         local fuelBurnMultiplier = campfireData and campfireData.fuelBurnMultiplier or 1.0
         local fuelDifference =  ( difference * FUEL_DECAY_RATE * rainEffect * bellowsEffect * fuelBurnMultiplier )
-        fuelConsumer.data.fuelLevel = fuelConsumer.data.fuelLevel - fuelDifference
-        fuelConsumer.data.charcoalLevel = fuelConsumer.data.charcoalLevel or 0
-        fuelConsumer.data.charcoalLevel = fuelConsumer.data.charcoalLevel + fuelDifference
-
         --static campfires never go out
         local isInfinite = fuelConsumer.data.staticCampfireInitialised
             or (fuelConsumer.data.dynamicConfig and fuelConsumer.data.dynamicConfig.campfire == "static")
+
+        if not isInfinite then
+            fuelDifference = math.min(fuelDifference, math.max(0, fuelConsumer.data.fuelLevel))
+        end
+        fuelConsumer.data.fuelLevel = fuelConsumer.data.fuelLevel - fuelDifference
+        fuelConsumer.data.charcoalLevel = (fuelConsumer.data.charcoalLevel or 0) + fuelDifference
 
         if isInfinite then
             fuelConsumer.data.fuelLevel = math.max(fuelConsumer.data.fuelLevel, 1)

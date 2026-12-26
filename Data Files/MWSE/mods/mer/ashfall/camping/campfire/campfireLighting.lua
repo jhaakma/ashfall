@@ -90,7 +90,7 @@ event.register("loaded", loaded, { priority = -100 })
 -- Extinguish the campfire
 local function extinguish(e)
     local campfire = e.fuelConsumer
-    local playSound = e.playSound ~= nil and e.playSound or true
+    local playSound = e.playSound ~= false
 
     tes3.removeSound{ reference = campfire, sound = "Fire" }
 

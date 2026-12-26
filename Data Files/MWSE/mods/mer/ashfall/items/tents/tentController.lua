@@ -52,6 +52,7 @@ end
 ---@param isInTent boolean
 local function setTentSwitchNodes(tent, isInTent)
     if tent and tent.supportsLuaData then
+        local hideCanvas = isInTent and config.seeThroughTents
         --switch base tent
         local tentNode = tent.sceneNode:getObjectByName("TENT")
         if tentNode then
@@ -61,7 +62,7 @@ local function setTentSwitchNodes(tent, isInTent)
                 logger:debug("Found SWITCH_CANVAS node")
                 local onIndex = getChildIndexByName(canvasNode.children, "ON")
                 local offIndex = getChildIndexByName(canvasNode.children, "OFF")
-                local newIndex = isInTent and offIndex or onIndex
+                local newIndex = hideCanvas and offIndex or onIndex
                 canvasNode.switchIndex = newIndex
                 logger:debug("Set tent switch index to %s", newIndex)
             end
@@ -75,7 +76,7 @@ local function setTentSwitchNodes(tent, isInTent)
                 logger:debug("Found SWITCH_CANVAS node")
                 local onIndex = getChildIndexByName(canvasNode.children, "ON")
                 local offIndex = getChildIndexByName(canvasNode.children, "OFF")
-                local newIndex = isInTent and offIndex or onIndex
+                local newIndex = hideCanvas and offIndex or onIndex
                 canvasNode.switchIndex = newIndex
                 logger:debug("Set cover switch index to %s", newIndex)
             end
