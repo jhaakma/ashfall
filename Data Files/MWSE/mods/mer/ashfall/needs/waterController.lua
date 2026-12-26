@@ -183,29 +183,21 @@ event.register("Ashfall:ActivateButtonPressed", checkDrinkRain )
 
 --Player activates a bottle with water in it
 local function doDrinkWater(bottleData)
-    --Only drink as much in bottleData
-    local thisSipSize = math.min( 100, bottleData.waterAmount )
-    --Only drink as much as player needs
-    local hydrationNeeded = thirst:getValue()
-    thisSipSize = math.min( hydrationNeeded, thisSipSize)
-
-    if not config.enableThirst then
-        thisSipSize = common.staticConfigs.DEFAULT_DRINK_AMOUNT
-    end
+    local serving = config.enableThirst and math.min(100, thirst:getValue()) or common.staticConfigs.DEFAULT_DRINK_AMOUNT
+    local thisSipSize = math.min(serving, bottleData.waterAmount)
 
     local amountDrank = thirstController.drinkAmount{amount = thisSipSize, waterType = bottleData.waterType}
-    --Tea and stew effects if you drank enough
-    local isThirsty = hydrationNeeded > 0.1
+    amountDrank = math.min(thisSipSize, amountDrank)
     local isTea = teaConfig.teaTypes[bottleData.waterType]
     local teaIsBrewed = bottleData.teaProgress and bottleData.teaProgress >= 100
-    if isThirsty and isTea and teaIsBrewed then
+    if amountDrank > 0 and isTea and teaIsBrewed then
         event.trigger("Ashfall:DrinkTea", { teaType = bottleData.waterType, amountDrank = amountDrank, heat = bottleData.waterHeat})
     end
     --Reduce liquid in bottleData
     local liquidContainer = LiquidContainer.createFromData(bottleData)
     if liquidContainer then
         liquidContainer:setPlaySound(false)
-        liquidContainer:reduce(thisSipSize)
+        liquidContainer:reduce(amountDrank)
     end
 end
 

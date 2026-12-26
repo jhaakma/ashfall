@@ -112,10 +112,21 @@ end
  end)
 
 
+local function canEatStew()
+    local conditions = common.staticConfigs.conditionConfig
+    return (not config.enableHunger and not config.enableThirst)
+        or (config.enableHunger and conditions.hunger:getValue() >= 1)
+        or (config.enableThirst and conditions.thirst:getValue() >= 1)
+end
+
 local function eatStew(e)
     local stewBuffs = foodConfig.getStewBuffList()
 
     if (not e.data.stewProgress) or e.data.stewProgress < 100 then
+        return
+    end
+    if not canEatStew() then
+        tes3.messageBox("You are full.")
         return
     end
 
@@ -133,7 +144,7 @@ local function eatStew(e)
     local highestAmount
     if config.enableHunger then
         local hunger = common.staticConfigs.conditionConfig.hunger:getValue()
-        local thirst = common.staticConfigs.conditionConfig.thirst:getValue()
+        local thirst = config.enableThirst and common.staticConfigs.conditionConfig.thirst:getValue() or 0
         logger:debug("hunger: %s", hunger)
         logger:debug("thirst: %s", thirst)
 
@@ -145,10 +156,14 @@ local function eatStew(e)
         local maxAmount = math.min(e.data.waterAmount, 50, highestNeed )
 
         local amountAte = hungerController.eatAmount(maxAmount)
-        local amountDrank = thirstController.drinkAmount{amount = maxAmount, waterType = e.data.waterType}
+        local amountDrank = config.enableThirst
+            and thirstController.drinkAmount{amount = maxAmount, waterType = e.data.waterType} or 0
         highestAmount = math.max(amountAte, amountDrank)
     else
-        highestAmount = common.staticConfigs.DEFAULT_EAT_AMOUNT
+        highestAmount = math.min(e.data.waterAmount, common.staticConfigs.DEFAULT_EAT_AMOUNT)
+        if config.enableThirst then
+            thirstController.drinkAmount{amount = highestAmount, waterType = e.data.waterType}
+        end
     end
 
     if highestAmount >= 1 then
@@ -163,6 +178,9 @@ local function eatStew(e)
         if e.data.waterHeat and e.data.waterHeat >= common.staticConfigs.hotWaterHeatValue then
             common.data.stewWarmEffect = common.helper.calculateStewWarmthBuff(e.data.waterHeat)
         end
+        -- Emptying the vessel clears its heat before the deferred spell updates.
+        local ateAmountMulti = math.min(highestAmount, 10) / 10
+        local timeLeft = math.max(0.5, common.helper.calculateStewBuffDuration(e.data.waterHeat) * ateAmountMulti)
         --Add buffs and set duration
         for foodType, ingredLevel in pairs(e.data.stewLevels) do
             --add spell
@@ -174,11 +192,6 @@ local function eatStew(e)
                 effect.min = effectStrength
                 effect.max = effectStrength
                 mwscript.addSpell{ reference = tes3.player, spell = spell } ---@diagnostic disable-line
-                --Effect maxes out at 10 units, then divide remaining 10 by 10 to get normalised effect
-                local ateAmountMulti = math.min(highestAmount, 10) / 10
-                logger:debug("ateAmountMulti %s", ateAmountMulti)
-                --Give at least half an hour when drinking a small amount
-                local timeLeft = math.max(0.5, common.helper.calculateStewBuffDuration(e.data.waterHeat) * ateAmountMulti)
                 tes3.player.data.stewBuffTimeLeft = timeLeft
                 logger:debug("Set stew duration to %s", tes3.player.data.stewBuffTimeLeft)
                 event.trigger("Ashfall:registerReference", { reference = tes3.player})
@@ -193,3 +206,5 @@ local function eatStew(e)
     end
 end
 event.register("Ashfall:eatStew", eatStew)
+
+return { canEatStew = canEatStew }

@@ -38,7 +38,7 @@ return {
 
         local currentHeat = campfire.data.waterHeat or 0
         logger:debug("currentHeat: %s", currentHeat)
-        local newHeat = math.max(0, (campfire.data.waterHeat - 10))
+        local newHeat = math.max(0, currentHeat - 10)
         logger:debug("newHeat: %s", newHeat)
         HeatUtil.setHeat(campfire.data, newHeat, campfire)
         logger:debug("campfire.data.waterHeat: %s", campfire.data.waterHeat)

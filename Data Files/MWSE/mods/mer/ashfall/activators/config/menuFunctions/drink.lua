@@ -62,16 +62,14 @@ return {
                 return
             end
 
-            --tes3.playSound{ reference = tes3.player, sound = "Swallow" }
-            --local maxCapacity = CampfireUtil.getWaterCapacityFromReference(reference)
-            --local amountToDrink = math.min(maxCapacity, reference.data.waterAmount)
-            local amountDrank = thirstController.drinkAmount{ amount = liquidContainer.waterAmount, waterType = liquidContainer:getLiquidType(),}
-            --reference.data.waterAmount = reference.data.waterAmount - amountDrank
-            liquidContainer:reduce(amountDrank)
-            if liquidContainer:isTea() then
-                if amountDrank > 0 then
-                    event.trigger("Ashfall:DrinkTea", { teaType = reference.data.waterType, amountDrank = amountDrank, heat = reference.data.waterHeat })
-                end
+            local teaType = liquidContainer:isBrewedTea() and liquidContainer.waterType
+            local heat = liquidContainer.waterHeat
+            local amountDrank = thirstController.drinkAmount{
+                amount = liquidContainer.waterAmount, waterType = liquidContainer:getLiquidType(),
+            }
+            local consumed = liquidContainer:reduce(amountDrank)
+            if teaType and consumed > 0 then
+                event.trigger("Ashfall:DrinkTea", { teaType = teaType, amountDrank = consumed, heat = heat })
             end
             event.trigger("Ashfall:UpdateAttachNodes", { reference = reference})
         end

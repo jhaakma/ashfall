@@ -1,5 +1,5 @@
 local common = require ("mer.ashfall.common.common")
-local config = require("mer.ashfall.config").config
+local stewer = require("mer.ashfall.camping.stewerController")
 local foodConfig = common.staticConfigs.foodConfig
 return {
     text = function(campfire)
@@ -15,10 +15,7 @@ return {
             reference.data.stewProgress == 100
         )
     end,
-    enableRequirements = function(reference)
-        return common.staticConfigs.conditionConfig.hunger:getValue() > 0.01
-            or not config.enableHunger
-    end,
+    enableRequirements = stewer.canEatStew,
     tooltipDisabled = {
         text = "You are full."
     },

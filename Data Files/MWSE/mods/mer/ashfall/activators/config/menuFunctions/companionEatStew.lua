@@ -35,6 +35,7 @@ return {
         local stewPerCompanion = maxAvailable / #nearbyCompanions
 
         local stewBuffs = foodConfig.getStewBuffList()
+        local duration = common.helper.calculateStewBuffDuration(reference.data.waterHeat)
         for _, companion in ipairs(nearbyCompanions) do
             --remove old sbuffs
             for name, buff in pairs(stewBuffs) do
@@ -57,7 +58,7 @@ return {
                     effect.min = effectStrength
                     effect.max = effectStrength
                     tes3.addSpell{ reference = companion, spell = spell }
-                    companion.data.stewBuffTimeLeft = common.helper.calculateStewBuffDuration(reference.data.waterHeat)
+                    companion.data.stewBuffTimeLeft = duration
                     event.trigger("Ashfall:registerReference", { reference = companion})
                 end)
             end

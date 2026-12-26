@@ -2,6 +2,7 @@ local common = require("mer.ashfall.common.common")
 local logger = common.createLogger("stewMerchant")
 local config = require("mer.ashfall.config").config
 local merchantMenu = require("mer.ashfall.merchants.merchantMenu")
+local stewer = require("mer.ashfall.camping.stewerController")
 local foodConfig = common.staticConfigs.foodConfig
 
 local dispMulti = 3.0
@@ -22,6 +23,10 @@ local function getStewMenuText(merchantObj)
 end
 
 
+local function getDisabled(cost)
+    return tes3.getPlayerGold() < cost or not stewer.canEatStew()
+end
+
 local function stewSelectMenu()
     local menuDialog = merchantMenu.getDialogMenu()
     local merchant = menuDialog:getPropertyObject("PartHyperText_actor")
@@ -34,26 +39,18 @@ local function stewSelectMenu()
         table.insert(buttons, {
             text = string.format("%s %s", spell.name, stewName),
             callback = function()
-                logger:debug("Triggering EatStew")
-                event.trigger("Ashfall:eatStew", {
-                    data = {
-                        stewLevels = {
-                            [stewType] = 100
-                        },
-                        stewProgress = 100,
-                        waterAmount = 100,
-                        waterHeat = 100
-                    }
-                })
                 local cost = getStewCost(merchant.object)
+                if getDisabled(cost) then return end
+                local meal = {
+                    stewLevels = { [stewType] = 100 },
+                    stewProgress = 100,
+                    waterAmount = 100,
+                    waterHeat = 100
+                }
+                event.trigger("Ashfall:eatStew", { data = meal })
+                if meal.waterAmount == 100 then return end
                 ---@diagnostic disable-next-line
                 mwscript.removeItem({ reference = tes3.player, item = "Gold_001", count = cost})
-                --tes3.playSound{ reference = tes3.player, sound = "Item Gold Down"}
-
-                -- if menuDialog then
-                --     tes3ui.leaveMenuMode()
-                --     menuDialog:destroy()
-                -- end
             end,
             tooltip = {
                 header = string.format("%s %s", spell.name, stewName),
@@ -71,24 +68,6 @@ local function onStewServiceClick()
 end
 
 
-local function isFull()
-    if not config.enableHunger then return false end
-    local hunger = common.staticConfigs.conditionConfig.hunger:getValue()
-    local thirst = common.staticConfigs.conditionConfig.thirst:getValue()
-    if hunger < 1 and thirst < 1 then
-        return true
-    end
-    return false
-end
-
-local function getDisabled(cost)
-    --check player can afford
-    if tes3.getPlayerGold() < cost then return true end
-    if isFull() then return true end
-
-    return false
-end
-
 local function makeTooltip()
     local menuDialog = merchantMenu.getDialogMenu()
     if not menuDialog then return end
@@ -99,7 +78,7 @@ local function makeTooltip()
     local labelText = "Purchase a stew or soup."
 
     if getDisabled(cost) then
-        if isFull() then
+        if not stewer.canEatStew() then
             labelText = "You are full."
         else
             labelText = "You do not have enough gold."
@@ -144,7 +123,7 @@ end
 
 
 local function onMenuDialogActivated()
-    if config.enableThirst ~= true then return end
+    if not config.enableThirst and not config.enableHunger then return end
 
     logger:debug("Dialog menu entered")
     local menuDialog = merchantMenu.getDialogMenu()
