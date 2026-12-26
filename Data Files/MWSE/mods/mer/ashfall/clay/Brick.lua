@@ -46,6 +46,49 @@ function Brick.isFiredBrick(item)
     return item.id:lower() == Brick.firedId
 end
 
+-- True permits any value for a bookkeeping field. Other entries permit only
+-- the listed default value, so heat history and pottery condition are retained.
+local plainRawBrickData = {
+    Ashfall_UnfiredPottery = {
+        cachedShelterStatus = true,
+        lastShelterCheck = true,
+        lastFiredTimestamp = true,
+    },
+    Ashfall_HeatedItem = {
+        currentTemperature = 0,
+        highestTemperature = 0,
+        targetHeat = 0,
+        lastTemperatureUpdate = true,
+        lastHadHeatSource = false,
+    },
+    Ashfall_DampComponent = {
+        dampness = 0,
+        lastUpdateTime = true,
+    },
+}
+
+---@param e activateEventData
+local function clearPlainRawBrickData(e)
+    local reference = e.target
+    if e.activator ~= tes3.player or not Brick.isRawBrick(reference.object) or not reference.supportsLuaData then
+        return
+    end
+
+    local data = reference.data
+    for key, fields in pairs(plainRawBrickData) do
+        for field, value in pairs(data[key] or {}) do
+            local allowedValue = fields[field]
+            if allowedValue ~= true and value ~= allowedValue then
+                return
+            end
+        end
+    end
+
+    for key in pairs(plainRawBrickData) do
+        data[key] = nil
+    end
+end
+
 
 ---@type CraftingFramework.MenuActivator.data
 local menuData = {
@@ -67,6 +110,9 @@ local brickMaterialData = {
 
 function Brick.initialise()
     Material:registerMaterials{brickMaterialData}
+
+    -- Run before helper.pickUp claims activation for bricks on the mould.
+    event.register("activate", clearPlainRawBrickData, { priority = 1000001 })
 
     local rawMenuData = table.copy(menuData)
     rawMenuData.id = "RawBrickCraftingMenu"

@@ -214,17 +214,23 @@ function BrickMould.onActivate(e)
                     return BrickShed.getNearby(1000) ~= nil
                         and RawClay.getPlayerClayInInventory() > 0
                 end,
-                toooltip = function()
+                tooltip = function()
                     return {
                         header = "Brick Crafting",
                         text = "Begin crafting bricks and placing them in a brick shed.",
                     }
                 end,
                 tooltipDisabled = function()
+                    local missing = {}
+                    if RawClay.getPlayerClayInInventory() <= 0 then
+                        table.insert(missing, "- 1x Raw Clay")
+                    end
+                    if not BrickShed.getNearby(1000) then
+                        table.insert(missing, "- A nearby Brick Shed")
+                    end
                     return {
-                        header = "Requirements:",
-                        text = "- Raw Clay"
-                                + "\n- Must be near a Brick Shed.",
+                        header = "Missing requirements:",
+                        text = table.concat(missing, "\n"),
                     }
                 end,
                 callback = function()
