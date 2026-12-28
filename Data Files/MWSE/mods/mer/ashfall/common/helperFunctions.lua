@@ -1284,9 +1284,25 @@ function this.isSunshade(id)
     return staticConfigs.shadeEquipment[id:lower()]
 end
 
----Register an object id as a sunshade
-function this.registerSunshade(id)
-    staticConfigs.shadeEquipment[id:lower()] = true
+-- The temperature and tooltip handlers both read shadeEquipment directly.
+-- Only remove IDs contributed exclusively by the previous character's copies.
+local sunshadeCopies = {}
+function this.clearSunshadeCopies()
+    for id in pairs(sunshadeCopies) do
+        staticConfigs.shadeEquipment[id] = nil
+    end
+    sunshadeCopies = {}
+end
+
+function this.registerSunshade(id, isCopy)
+    id = id:lower()
+    if isCopy then
+        if staticConfigs.shadeEquipment[id] then return end
+        sunshadeCopies[id] = true
+    else
+        sunshadeCopies[id] = nil
+    end
+    staticConfigs.shadeEquipment[id] = true
 end
 
 return this

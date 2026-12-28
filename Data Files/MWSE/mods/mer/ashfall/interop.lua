@@ -495,7 +495,7 @@ end
 
 ---@param data { id: string }
 function Interop.registerSunshade(data)
-    staticConfigs.shadeEquipment[data.id:lower()] = true
+    common.helper.registerSunshade(data.id)
 end
 
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")

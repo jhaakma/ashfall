@@ -8,10 +8,12 @@ local logger = common.createLogger("carryableContainers")
 ---@param self CarryableContainer
 local function doEquip(self)
     local item = self.item --[[@as tes3clothing]]
+    if not self:isCopy() or not tes3.player.object.inventory:contains(item) then return end
     logger:debug("Equipping backpack `%s`", item.id)
     local didEquip = tes3.mobilePlayer:equip{ item = item }
     if not didEquip then
         logger:error("Failed to equip backpack")
+        return
     end
     self:updateStats()
 end
@@ -21,6 +23,8 @@ local function replaceAndEquip(self)
     if not self:isCopy() then
         logger:debug("Not a copy, replacing")
         self:replaceInInventory()
+        -- Older Crafting Framework releases return nil even on success.
+        if not self:isCopy() then return end
         timer.frame.delayOneFrame(function()
             logger:debug("Replacing backpack `%s` after a frame", self.item.id)
             doEquip(self)
@@ -202,19 +206,19 @@ event.register("unequipped", function(e)
     container:updateStats()
 end)
 
---[[
-    TODO:
-        Instead of reregistering on load, change isBackpack and isSunshade to check both
-        object ID and map to copiedID already stored in Crafting Framework
-]]
+-- Restore this character's copies before the backpack equipment refresh on loaded.
 event.register("loaded", function()
+    Backpack.clearCopies()
+    common.helper.clearSunshadeCopies()
     for backpack in pairs(common.data.backpacks) do
-        Backpack.registerBackpack(backpack)
+        Backpack.registerBackpack(backpack, true)
     end
     for sunshade in pairs(common.data.sunshades) do
-        common.helper.registerSunshade(sunshade)
+        if tes3.getObject(sunshade) then
+            common.helper.registerSunshade(sunshade, true)
+        end
     end
-end)
+end, { priority = 100 })
 
 ---@param e objectCreatedEventData
 event.register("objectCreated", function(e)
@@ -222,12 +226,12 @@ event.register("objectCreated", function(e)
     logger:debug("created from %s", e.copiedFrom.id)
     if Backpack.isBackpack(e.copiedFrom) then
         logger:debug("objectCreated: registering backpack %s", e.object.id)
-        Backpack.registerBackpack(e.object.id)
+        Backpack.registerBackpack(e.object.id, true)
         common.data.backpacks[e.object.id:lower()] = true
     end
     if common.helper.isSunshade(e.copiedFrom.id) then
         logger:debug("objectCreated: registering sun shade %s", e.object.id)
-        common.helper.registerSunshade(e.object.id)
+        common.helper.registerSunshade(e.object.id, true)
         common.data.sunshades[e.object.id:lower()] = true
     end
 end)

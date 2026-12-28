@@ -6,6 +6,7 @@ local harvestConfig = require("mer.ashfall.harvest.config")
 local tentConfig = require("mer.ashfall.items.tents.tentConfig")
 local backpackSlot = 11
 local backpacks = {}
+local backpackCopies = {}
 
 ---@class SwitchNodeData
 ---@field items table<string, boolean>
@@ -31,20 +32,35 @@ local switchNodes = {
 
 local Backpack = {}
 
-function Backpack.registerBackpack(id)
+function Backpack.registerBackpack(id, isCopy)
     local obj = tes3.getObject(id)
+    if not obj or (obj.objectType ~= tes3.objectType.clothing and obj.objectType ~= tes3.objectType.armor)
+        or not obj.mesh or not obj.parts or not obj.parts[1] then
+        logger:warn("Skipping missing or invalid backpack %s", id)
+        return
+    end
     -- remap slot to custom backpackSlot
     obj.slot = backpackSlot
     -- store the bodypart mesh for later
-    backpacks[id] = obj.mesh:sub(1, -9) .. ".NIF"
+    local registry = isCopy and backpackCopies or backpacks
+    registry[id:lower()] = obj.mesh:sub(1, -9) .. ".NIF"
     -- clear bodypart so it doesn't overwrite left pauldron
-     obj.parts[1].type = 255
-     obj.parts[1].male = nil
+    obj.parts[1].type = 255
+    obj.parts[1].male = nil
+end
+
+function Backpack.clearCopies()
+    backpackCopies = {}
+end
+
+local function getBackpackMesh(item)
+    local id = item.id:lower()
+    return backpacks[id] or backpackCopies[id]
 end
 
 ---@param item tes3item
 function Backpack.isBackpack(item)
-    return backpacks[item.id:lower()] ~= nil
+    return getBackpackMesh(item) ~= nil
 end
 
 
@@ -190,7 +206,7 @@ end
 
 local function onEquipped(e)
     -- must be a valid backpack
-    local fileName = backpacks[e.item.id]
+    local fileName = getBackpackMesh(e.item)
     if not fileName then
         return
     end
@@ -215,7 +231,7 @@ end
 
 local function onUnequipped(e)
     -- must be a valid backpack
-    local fileName = backpacks[e.item.id]
+    local fileName = getBackpackMesh(e.item)
     if not fileName then return end
 
     -- get parent for detaching
