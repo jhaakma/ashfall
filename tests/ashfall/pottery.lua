@@ -1666,57 +1666,81 @@ suite:test("Baking during a wait stops at the cooking threshold or earlier dousi
     end
 end)
 
-suite:test("Only Clay Slips, Bonemeal Slips and Scale Imprint on a marked goblet use the fourth decoration UV set", function()
+suite:test("Opted-in finishes use the foot accent layout only on supported pottery geometry", function()
     local f = potteryFixture()
     f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
     f.modules["mer.ashfall.clay.Decoration.Decoration"] = nil
     f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
     f.table.traverse = function(roots)
+        local nodes = {}
+        local function visit(node)
+            nodes[#nodes + 1] = node
+            for _, child in ipairs(node.children or {}) do visit(child) end
+        end
+        for _, root in ipairs(roots) do visit(root) end
         local index = 0
         return function()
             index = index + 1
-            return roots[index]
+            return nodes[index]
         end
     end
     local registry = f.require("mer.ashfall.clay.Decoration.Decoration")
-    for _, finish in ipairs(f.require("mer.ashfall.clay.config").decorations) do
+    local config = f.require("mer.ashfall.clay.config")
+    local decals = f.require("mer.ashfall.clay.Visuals.PotteryDecals")
+    for _, finish in ipairs(config.decorations) do
         registry.registerDecoration(finish)
     end
 
-    local function check(finish, fired, marked, textureSets, expected)
-        local properties = { maps = {} }
-        function properties:clone() return self end
-        function properties:addDecalMap(texture)
-            local map = { texture = texture }
-            self.maps[#self.maps + 1] = map
-            return map
+    local function check(finish, fired, marker, expected, standard)
+        local function shape(textureSets)
+            local properties = { maps = {} }
+            function properties:clone() return self end
+            function properties:addDecalMap(texture)
+                local map = { texture = texture }
+                self.maps[#self.maps + 1] = map
+                return map
+            end
+            return { texturingProperty = properties, data = { textureSets = textureSets } }
         end
+        local supported, legacy = shape(4), shape(3)
+        local body = { name = "POTTERY_BODY", children = { supported, legacy }, updateProperties = noop }
         local model = {
-            texturingProperty = properties,
-            data = { textureSets = textureSets },
-            getObjectByName = function(_, name)
-                if marked and name == "POTTERY_DECOR_GOBLET" then return {} end
+            children = { body, { children = { { name = marker } } } },
+            getObjectByName = function(self, name)
+                for node in f.table.traverse{ self } do
+                    if node.name == name then return node end
+                end
             end,
-            updateProperties = noop,
         }
-        if fired then finish:applyFired(model) else finish:applyRaw(model) end
-        suite:expect(#properties.maps).toBe(1)
-        suite:expect(properties.maps[1].texCoordSet).toBe(expected)
+        if fired == nil then
+            finish:applyDecal(model)
+        elseif fired then
+            finish:applyFired(model)
+        else
+            finish:applyRaw(model)
+        end
+        suite:expect(#supported.texturingProperty.maps).toBe(1)
+        suite:expect(supported.texturingProperty.maps[1].texCoordSet).toBe(expected)
+        suite:expect(#legacy.texturingProperty.maps).toBe(1)
+        suite:expect(legacy.texturingProperty.maps[1].texCoordSet).toBe(standard)
     end
 
-    for _, id in ipairs({ "slip_2", "slip_3", "bonemealslip", "bonemealslip2", "scaleimprint" }) do
-        local finish = assert(registry.getDecoration(id))
+    local marker = "POTTERY_UV_FOOT_ACCENT"
+    local optedIn = { slip_2 = true, slip_3 = true, bonemealslip = true,
+        bonemealslip2 = true, scaleimprint = true, heatherimprint = true,
+        goldkanetimprint = true, stoneflowerimprint = true }
+    for _, data in ipairs(config.decorations) do
+        local finish = assert(registry.getDecoration(data.id))
         for _, fired in ipairs({ false, true }) do
-            check(finish, fired, true, 4, 3)
-            check(finish, fired, true, 3, 2)
-            check(finish, fired, false, 4, 2)
+            check(finish, fired, marker, optedIn[data.id] and 3 or 2, 2)
+            check(finish, fired, nil, 2, 2)
         end
     end
-    for _, id in ipairs({ "slip_1", "charcoalslip2", "ashsaltglaze" }) do
-        local finish = assert(registry.getDecoration(id))
-        for _, fired in ipairs({ false, true }) do
-            check(finish, fired, true, 4, 2)
-        end
+    for _, data in ipairs(config.potteryDecals) do
+        decals.register(data)
+        local decal = assert(decals.get(data.id))
+        local standard = data.id == "temper" and 0 or 1
+        check(decal, nil, marker, standard, standard)
     end
 end)
 
@@ -1941,6 +1965,38 @@ suite:test("Raw and fired teapots use separate shatter records and both piles yi
         breaking.onActivateBroken{ target = f.last }
         f.timer.drain()
         suite:expect(count).toBe(4)
+    end
+end)
+
+suite:test("Unfired shatter keeps raw finish on dedicated shards and fired finish on shared shards", function()
+    local f = potteryFixture(true)
+    local breaking = f.require("mer.ashfall.clay.PotteryBreaking")
+    local layers = {}
+    f.require("mer.ashfall.clay.Visuals.PotteryDecals").get = function(id)
+        return { id = id, applyDecal = function() table.insert(layers, id) end }
+    end
+    f.tes3.animationGroup, f.tes3.animationStartFlag, f.tes3.playAnimation = {}, {}, noop
+
+    local cases = {
+        { raw = "ashfall_teapot_raw_01", broken = "ashfall_teapot_rawbreak_01", finish = "raw_slip" },
+        { raw = "ashfall_raw_cup_01", broken = "ashfall_cup_break_01", finish = "fired_slip" },
+    }
+    for _, case in ipairs(cases) do
+        for _, dampness in ipairs({ 0, 1 }) do
+            local piece = f.raw.createPotteryRef{ objectId = case.raw }
+            piece:getDampComponent().data.dampness = dampness
+            piece.data.decorationId, piece.data.cracked, piece.data.crackVariant = "slip", true, "crack-rim"
+            local expected = case.finish .. ",crack-rim"
+            layers = {}
+            assert(piece:breakPottery())
+            suite:expect(f.last.object.id).toBe(case.broken)
+            suite:expect(table.concat(layers, ",")).toBe(expected)
+            suite:expect(table.concat(f.last.data.ashfallBrokenPotteryDecals, ",")).toBe(expected)
+            f.last.itemData = { data = table.deepcopy(f.last.data) }
+            layers = {}
+            breaking.onBrokenReferenceActivated{ reference = f.last }
+            suite:expect(table.concat(layers, ",")).toBe(expected)
+        end
     end
 end)
 

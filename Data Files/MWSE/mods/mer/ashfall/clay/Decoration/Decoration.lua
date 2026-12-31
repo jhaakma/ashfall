@@ -27,7 +27,7 @@ Decoration.DEFAULTS = {
 ---@field name string Name of the decoration
 ---@field description string Description of the decoration
 ---@field textures Ashfall.Clay.Decoration.textures Texture paths for the decoration
----@field uvOverride? Ashfall.Clay.DecalUVOverride Alternate UV mapping on marked pottery meshes
+---@field usesFootAccentLayout? boolean Use the foot accent layout when the pottery mesh supports it
 ---@field skillRequirement nil|number (Default: 10) The pottery skill needed to apply the decoration
 ---@field firingStage nil|Ashfall.Campfire.FiringStage (Default: "firing") The firing stage required to fire an item with this decoration applied
 ---@field ingredients nil|table<string, number> A table of ingredient item IDs and their required counts for applying the decoration
@@ -63,13 +63,13 @@ function Decoration.registerDecoration(decorationData)
         id = "raw_" .. decoration.id,
         texturePath = decoration.textures.raw,
         uvIndex = 2,
-        uvOverride = decoration.uvOverride,
+        usesFootAccentLayout = decoration.usesFootAccentLayout,
     }
     Decals.register{
         id = "fired_" .. decoration.id,
         texturePath = decoration.textures.fired,
         uvIndex = 2,
-        uvOverride = decoration.uvOverride,
+        usesFootAccentLayout = decoration.usesFootAccentLayout,
     }
 
     return decoration

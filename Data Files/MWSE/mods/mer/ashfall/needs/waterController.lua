@@ -205,6 +205,18 @@ local function getIsPotion(e)
         and not mwscript.getScript() ---@diagnostic disable-line
 end
 
+local pendingCursorReturn
+
+local function getQuickEquipKey()
+    local runtime = mwse.activeLuaMods and mwse.activeLuaMods["mer.shiftequip"]
+    if not runtime or not runtime.initialized then return end
+    local quickEquip = mwse.loadConfig("shiftEquip", {
+        enabled = true,
+        hotkey = { keyCode = tes3.scanCode.lAlt },
+    })
+    if quickEquip.enabled then return quickEquip.hotkey.keyCode end
+end
+
 ---@param e equipEventData
 local function drinkFromContainer(e)
     if e.reference ~= tes3.player then return end
@@ -237,9 +249,20 @@ local function drinkFromContainer(e)
             if not inventory or source.waterAmount >= previousAmount then return end
 
             -- Native equip releases the held vessel. Re-select its tile after the click completes.
-            timer.frame.delayOneFrame(function()
+            local quickEquipKey = getQuickEquipKey()
+            local function restoreCursor()
+                if pendingCursorReturn ~= restoreCursor then return end
                 if not tes3ui.menuMode() or tes3ui.findMenu("MenuInventory") ~= inventory
-                    or not inventory.visible or tes3ui.getCursorTile() then return end
+                    or not inventory.visible or tes3ui.getCursorTile() then
+                    pendingCursorReturn = nil
+                    return
+                end
+                -- Quick Equip treats the synthetic click as another equip while its key is down.
+                if quickEquipKey and tes3.worldController.inputController:isKeyDown(quickEquipKey) then
+                    timer.frame.delayOneFrame(restoreCursor)
+                    return
+                end
+                pendingCursorReturn = nil
                 for _, entry in ipairs(TileDropper.getInventoryTiles()) do
                     local tile = entry.tile
                     if tile.item == item and tile.itemData == itemData and tile.count == 1
@@ -249,7 +272,9 @@ local function drinkFromContainer(e)
                         return
                     end
                 end
-            end)
+            end
+            pendingCursorReturn = restoreCursor
+            timer.frame.delayOneFrame(restoreCursor)
         end
 
         local function drink()

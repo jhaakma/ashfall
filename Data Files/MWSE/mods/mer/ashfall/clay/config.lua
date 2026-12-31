@@ -343,8 +343,6 @@ clayConfig.potteryDecals = {
     { id = "crack-wide-shear", texturePath = "textures\\Ashfall\\clay\\crack-wide-shear.dds", uvIndex = 1 },
 }
 
-local gobletAccentUV = { marker = "POTTERY_DECOR_GOBLET", uvIndex = 3 }
-
 ---@type Ashfall.Clay.DecorationData[]
 clayConfig.decorations = {
 
@@ -379,7 +377,7 @@ clayConfig.decorations = {
     {
         id = "slip_2",
         name = "Clay Slip 1",
-        uvOverride = gobletAccentUV,
+        usesFootAccentLayout = true,
         description = "A white clay slip with black painted geometric pattern.",
         textures = {
             raw = "textures\\Ashfall\\clay\\pttn_1_r.dds",
@@ -395,7 +393,7 @@ clayConfig.decorations = {
     {
         id = "slip_3",
         name = "Clay Slip 2",
-        uvOverride = gobletAccentUV,
+        usesFootAccentLayout = true,
         description = "A white clay slip with black painted geometric pattern.",
         textures = {
             raw = "textures\\Ashfall\\clay\\pttn_2_r.dds",
@@ -412,7 +410,7 @@ clayConfig.decorations = {
     {
         id = "bonemealslip",
         name = "Bonemeal Slip 1",
-        uvOverride = gobletAccentUV,
+        usesFootAccentLayout = true,
         description = "Bonemeal leaves a pale maze of angled lines on exposed clay.",
         textures = {
             raw = "textures\\Ashfall\\clay\\bonemeal-slip_r.dds",
@@ -427,7 +425,7 @@ clayConfig.decorations = {
     {
         id = "bonemealslip2",
         name = "Bonemeal Slip 2",
-        uvOverride = gobletAccentUV,
+        usesFootAccentLayout = true,
         description = "Bonemeal paints a band of hooked waves in ivory over bare clay.",
         textures = {
             raw = "textures\\Ashfall\\clay\\bonemeal-slip-2_r.dds",
@@ -442,7 +440,7 @@ clayConfig.decorations = {
     {
         id = "scaleimprint",
         name = "Scale Imprint",
-        uvOverride = gobletAccentUV,
+        usesFootAccentLayout = true,
         description = "Overlapping scallops pressed into the clay with scales.",
         textures = {
             raw = "textures\\Ashfall\\clay\\scale-imprint_r.dds",
@@ -457,6 +455,7 @@ clayConfig.decorations = {
     {
         id = "heatherimprint",
         name = "Heather Imprint",
+        usesFootAccentLayout = true,
         description = "Small heather bells pressed into the clay.",
         textures = {
             raw = "textures\\Ashfall\\clay\\heather-imprint_r.dds",
@@ -469,6 +468,7 @@ clayConfig.decorations = {
     {
         id = "goldkanetimprint",
         name = "Golden Kanet Imprint",
+        usesFootAccentLayout = true,
         description = "Rounded golden kanet petals pressed into the clay.",
         textures = {
             raw = "textures\\Ashfall\\clay\\gold-kanet-imprint_r.dds",
@@ -481,6 +481,7 @@ clayConfig.decorations = {
     {
         id = "stoneflowerimprint",
         name = "Stoneflower Imprint",
+        usesFootAccentLayout = true,
         description = "Pointed stoneflower petals pressed into the clay.",
         textures = {
             raw = "textures\\Ashfall\\clay\\stoneflower-imprint_r.dds",

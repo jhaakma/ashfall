@@ -503,16 +503,18 @@ end
 function UnfiredPottery:breakPottery()
     if not self.reference or self.data.broken then return false end
 
+    local recipe = self:getRecipe()
     local decals = {}
     local decoration = Decoration.getDecoration(self.data.decorationId)
     if decoration then
-        table.insert(decals, decoration:getFiredDecal())
+        -- Shared shatter meshes use the fired finish. Dedicated raw shards match the unfired piece.
+        local decal = recipe and recipe.rawBrokenId and decoration:getRawDecal() or decoration:getFiredDecal()
+        table.insert(decals, decal)
     end
     if self.data.cracked then
         table.insert(decals, PotteryDecals.getCrackDecal(self.data.crackVariant))
     end
 
-    local recipe = self:getRecipe()
     local shouldNotifyPlayer = self:shouldNotifyPlayer()
     local replaced = PotteryBreaking.breakPottery{
         reference = self.reference,

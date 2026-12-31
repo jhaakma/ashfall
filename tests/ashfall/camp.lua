@@ -107,6 +107,7 @@ local function fixture()
         },
         tes3ui = { menuMode = noop, updateInventoryTiles = noop, updateContentsMenuTiles = noop, updateBarterMenuTiles = noop,
             forcePlayerInventoryUpdate = noop, showMessageMenu = function(menu) f.menu = menu end },
+        mwse = { activeLuaMods = {} },
         mwscript = { addSpell = noop, removeSpell = noop, removeItem = removeItem },
     }, { __index = _G })
     local wood = {
@@ -1978,6 +1979,46 @@ suite:test("Vessel use leaves equipped items, stacks and closed inventory alone"
         f.advance()
         assert(not f.held and cup.data.waterAmount == nil, condition)
     end
+end)
+
+suite:test("Cursor return waits for the configurable Quick Equip key and does not drink again", function()
+    local f = heldVesselFixture()
+    local equipKey = 41
+    local shiftKey = 42
+    f.config.modifierHotKey.keyCode = shiftKey
+    local heldKeys = { [equipKey] = true }
+    f.globals.tes3.scanCode = { lAlt = 56 }
+    f.globals.mwse.activeLuaMods["mer.shiftequip"] = { initialized = true }
+    f.globals.mwse.loadConfig = function(name)
+        assert(name == "shiftEquip")
+        return { enabled = true, hotkey = { keyCode = equipKey } }
+    end
+    f.globals.tes3.worldController.inputController.isKeyDown = function(_, key) return heldKeys[key] end
+    local cup = vessel("kettle", { waterAmount = 30 })
+    local tile = f.addTile(cup)
+    local nativeClick = f.tiles[1].element.triggerEvent
+    f.tiles[1].element.triggerEvent = function(element, eventName)
+        if heldKeys[equipKey] then
+            -- Quick Equip would intercept Ashfall's synthetic click and equip the item again.
+            f.use(cup)
+        else
+            nativeClick(element, eventName)
+        end
+    end
+    f.use(cup)
+    f.advance()
+    assert(not f.held and not f.menu)
+    suite:expect(cup.data.waterAmount).toBe(20)
+    heldKeys[equipKey] = nil
+    f.advance()
+    assert(f.held == tile and not f.menu)
+    suite:expect(cup.data.waterAmount).toBe(20)
+
+    f.thirst = 10
+    heldKeys[shiftKey] = true
+    f.use(cup)
+    assert(f.menu and f.menu.buttons[1].text == "Drink")
+    suite:expect(cup.data.waterAmount).toBe(20)
 end)
 
 suite:test("Player gets hot stew duration even after the bowl empties", function()
