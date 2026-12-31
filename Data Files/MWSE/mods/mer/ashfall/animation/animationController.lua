@@ -59,6 +59,11 @@ end
 
 
 function this.sitDown(e)
+    if tes3.getVanityMode() then
+        e.wasInThirdPerson = tes3.mobilePlayer.animationController.useThirdPersonAfterVanityCameraDone
+    else
+        e.wasInThirdPerson = tes3.is3rdPerson()
+    end
     event.trigger("Ashfall:SitDown")
     table.copy(animConfig.sitCrossed, e)
     this.doAnimation(e)
@@ -84,17 +89,37 @@ function this.hasAnimFile(animFile)
 end
 
 
-local function onTabUp()
-    logger:debug("Tab pressed up, back to vanity mode")
+local function releaseSeatedPov(animation)
+    if not animation.seatedPovInUse then return end
+    animation.seatedPovInUse = nil
+    if not tes3.hasCodePatchFeature(tes3.codePatchFeature.vanityCameraLock) then return end
+
+    -- MCP can latch the long POV press while Ashfall owns the orbit camera.
+    -- Clear the vanilla hold flag and elapsed hold time before returning camera control.
+    mwse.memory.writeByte{ address = 0x7D00C4, byte = 0 }
+    mwse.memory.writeBytes{ address = 0x7D00CC, bytes = { 0, 0, 0, 0 } }
+end
+
+local function onPovKeyUp()
+    local animation = data
+    if not animation then return end
+    logger:debug("POV key released, returning to vanity mode")
     timer.delayOneFrame(function()
-        tes3.setVanityMode({ enabled = true })
+        if data == animation then
+            releaseSeatedPov(animation)
+            tes3.setVanityMode({ enabled = true })
+        end
     end)
 end
 
-local function onTabDown()
-    logger:debug("Tab pressed down, allowing mouse look")
+local function onPovKeyDown()
+    local animation = data
+    animation.seatedPovInUse = animation.wasInThirdPerson ~= nil
+    logger:debug("POV key pressed, allowing mouse look")
     timer.delayOneFrame(function()
-        tes3.setVanityMode({ enabled = false })
+        if data == animation then
+            tes3.setVanityMode({ enabled = false })
+        end
     end)
 end
 
@@ -103,12 +128,10 @@ end
 local function checkKeyPress(e)
     if tes3ui.menuMode() then return end
     if e.keyCode == 183 then return end --allow screenshots
-    --If this is tab being pressed down --only for non-location, moving messing up camera
     local togglePovKey = tes3.getInputBinding(tes3.keybind.togglePOV).code
 
     if e.keyCode == togglePovKey then
-        logger:debug("Pressed toggle POV key")
-        onTabDown()
+        onPovKeyDown()
         return
     end
     logger:debug("Detected Key Press, cancelling")
@@ -184,7 +207,6 @@ end
 local function getHoursPassed()
     return ( tes3.worldController.daysPassed.value * 24 ) + tes3.worldController.hour.value
 end
---local wasIn3rdPerson
 function this.doAnimation(e)
     logger:debug("do animation")
     data = e
@@ -249,7 +271,7 @@ function this.doAnimation(e)
     tes3.mobilePlayer.controlsDisabled = false
 
     event.register("save", blockSave)
-    event.register("keyUp", onTabUp, { filter = tes3.getInputBinding(tes3.keybind.togglePOV).code })
+    event.register("keyUp", onPovKeyUp, { filter = tes3.getInputBinding(tes3.keybind.togglePOV).code })
     event.register("keyDown", checkKeyPress)
     event.register("Ashfall:WakeUp", this.cancel)
 
@@ -304,11 +326,19 @@ function this.cancel()
         end
     end
     logger:debug("Enabling controls and setting vanity to false, unregistering events")
+    local wasInThirdPerson = data.wasInThirdPerson
+    releaseSeatedPov(data)
     helper.enableControls()
-    tes3.setVanityMode({ enabled = false })
+    if wasInThirdPerson ~= nil then
+        -- Vanity remembers the view from the last time it started, including after mouse look.
+        tes3.mobilePlayer.animationController.useThirdPersonAfterVanityCameraDone = wasInThirdPerson
+    end
+    if tes3.getVanityMode() then
+        tes3.setVanityMode({ enabled = false })
+    end
     event.unregister("save", blockSave)
     event.unregister("keyDown", checkKeyPress)
-    event.unregister("keyUp", onTabUp, { filter = tes3.getInputBinding(tes3.keybind.togglePOV).code })
+    event.unregister("keyUp", onPovKeyUp, { filter = tes3.getInputBinding(tes3.keybind.togglePOV).code })
     event.unregister("Ashfall:WakeUp", this.cancel)
 
     if data.callback then
@@ -317,6 +347,20 @@ function this.cancel()
     end
     data = nil
     tes3.runLegacyScript({command = 'EnablePlayerLooking'}); ---@diagnostic disable-line
+
+    if wasInThirdPerson ~= nil then
+        -- A frame timer can run in the same input frame. Let the native camera update first.
+        timer.delayOneFrame(function()
+            timer.delayOneFrame(function()
+                if data or tes3.is3rdPerson() == wasInThirdPerson then return end
+                if wasInThirdPerson then
+                    tes3.force3rdPerson()
+                else
+                    tes3.force1stPerson()
+                end
+            end)
+        end)
+    end
 end
 
 
