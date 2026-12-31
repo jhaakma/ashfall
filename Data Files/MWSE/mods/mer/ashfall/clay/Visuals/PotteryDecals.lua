@@ -5,6 +5,11 @@ local logger = common.createLogger("PotteryDecals")
 ---@field id string The unique identifier for this decal type
 ---@field texturePath string The path to the decal texture file
 ---@field uvIndex number The UV index to use for the decal (default: 1)
+---@field uvOverride? Ashfall.Clay.DecalUVOverride Alternate UV mapping on marked pottery meshes
+
+---@class Ashfall.Clay.DecalUVOverride
+---@field marker string Mesh node name identifying the alternate UV layout
+---@field uvIndex number Zero-based index of the alternate UV set
 
 ---@class Ashfall.Clay.PotteryDecals : Ashfall.Clay.PotteryDecals.data
 ---@field texture niSourceTexture The loaded texture for the decal
@@ -67,6 +72,8 @@ function PotteryDecals:applyDecal(sceneNode)
         return
     end
     logger:trace("Applying decal %s to sceneNode", self.id)
+    local override = self.uvOverride
+    local alternateUV = override and sceneNode:getObjectByName(override.marker) and override.uvIndex
 
     -- A cooking pot also contains the hanger, liquid, steam and any attached ladle.
     sceneNode = sceneNode:getObjectByName("POTTERY_BODY") or sceneNode
@@ -83,6 +90,10 @@ function PotteryDecals:applyDecal(sceneNode)
                 local decal = node.texturingProperty:addDecalMap(self.texture)
                 if decal then
                     decal.texCoordSet = self.uvIndex
+                    local textureSets = alternateUV and node.data and node.data.textureSets
+                    if textureSets and textureSets > alternateUV then
+                        decal.texCoordSet = alternateUV
+                    end
                     didUpdate = true
                 end
             end

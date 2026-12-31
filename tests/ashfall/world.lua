@@ -301,7 +301,7 @@ local function shapingControls(f)
     return block, buttons
 end
 
-local function selectionFixture(extraHandRecipe)
+local function selectionFixture(extraHandRecipe, useRegisteredCups)
     local f, wheel = wheelFixture()
     local block, buttons = shapingControls(f)
     local menu = f.require("mer.ashfall.clay.ShapingMenu")
@@ -324,11 +324,29 @@ local function selectionFixture(extraHandRecipe)
     local second = { id = "tea", name = "Teapot", clayAmount = 2, craftingMethod = "wheel",
         animationMesh = "tea.nif", canCraft = function() return f.common.skills.pottery.current >= 25 end, difficulty = 25 }
     local recipes = f.require("mer.ashfall.clay.PotteryRecipe")
-    recipes.getAllRecipesByMethod = function(method)
-        return method == "wheel" and { second, first } or { handRecipe, extraHandRecipe }
-    end
-    recipes.getRecipeByRawItemId = function(id)
-        return ({ cup = first, tea = second, lamp = handRecipe })[id]
+    if useRegisteredCups then
+        f.stub{ "clay.Kiln", "clay.Brick", "bushcrafting.config", "bushcrafting.featureFlags" }
+        f.modules["mer.ashfall.clay.PotteryRecipe"] = nil
+        f.table.copy = table.deepcopy
+        f.table.copymissing = function(values, defaults)
+            for key, value in pairs(defaults) do if values[key] == nil then values[key] = value end end
+        end
+        local logger = f.common.createLogger()
+        logger.assert = function(_, condition, message) assert(condition, message) end
+        f.common.createLogger = function() return logger end
+        local registeredRecipes = f.require("mer.ashfall.clay.PotteryRecipe")
+        for _, recipe in ipairs(f.require("mer.ashfall.clay.config").potteryRecipes) do
+            if recipe.name == "Cup" then registeredRecipes.registerRecipe(recipe) end
+        end
+        recipes.getAllRecipesByMethod = registeredRecipes.getAllRecipesByMethod
+        recipes.getRecipeByRawItemId = registeredRecipes.getRecipeByRawItemId
+    else
+        recipes.getAllRecipesByMethod = function(method)
+            return method == "wheel" and { second, first } or { handRecipe, extraHandRecipe }
+        end
+        recipes.getRecipeByRawItemId = function(id)
+            return ({ cup = first, tea = second, lamp = handRecipe })[id]
+        end
     end
     f.require("mer.ashfall.clay.Dampness.DampVisuals").update = function(node) node.damp = true end
     f.require("mer.ashfall.clay.Visuals.PotteryDecals").get = function()
@@ -339,6 +357,7 @@ local function selectionFixture(extraHandRecipe)
     f.tes3.loadMesh = function(path, cache)
         assert(cache == false)
         assert(path == "cup.nif" or path == "tea.nif"
+            or path:lower() == "ashfall\\pot\\cup1_anim.nif"
             or path == "ashfall\\clay\\clay_base.nif" or path == "ashfall\\clay\\clay_base_2.nif")
         if f.missing then return nil end
         local off = { active = false }
@@ -358,10 +377,37 @@ local function selectionFixture(extraHandRecipe)
     }
     wheel.attachAnimNode, wheel.removeAnimNode, wheel.setPreviewClay = nil, nil, nil
     wheel.getAttachNode = function() return attach end
-    f.common.skills.pottery.current = 25
+    f.common.skills.pottery.current = useRegisteredCups and 24 or 25
     wheel:openMoldingMenu()
     return f, wheel, buttons
 end
+
+suite:test("The configured wheel Cup opens at Pottery 25 and the hand Cup stays available at 24", function()
+    local f, _, buttons = selectionFixture(nil, true)
+    local wheelCup = buttons["Ashfall:PotteryShapeButton_ashfall_raw_cup_01"]
+    local handCup = buttons["Ashfall:PotteryShapeButton_ashfall_raw_cup_hand"]
+    local confirm = buttons["Ashfall:ShapingMenuConfirmButton"]
+
+    wheelCup.mouseClick()
+    assert(confirm.disabled and wheelCup.widget.state == f.tes3.uiState.disabled)
+    assert(f.labels["Pottery Skill: 24/25"].color == "disabled")
+    confirm.mouseClick()
+    f.timer.drain()
+    assert(f.shaped == 0 and f.lots.rawCount == 2 and f.shards == 2)
+
+    buttons["Ashfall:PotteryShapeTab_hand"].mouseClick()
+    handCup.mouseClick()
+    assert(not confirm.disabled and f.labels["Pottery Skill: 24/10"].color == nil)
+
+    f.common.skills.pottery.current = 25
+    buttons["Ashfall:PotteryShapeTab_wheel"].mouseClick()
+    wheelCup.mouseClick()
+    assert(not confirm.disabled and f.labels["Pottery Skill: 25/25"].color == nil)
+    confirm.mouseClick()
+    f.timer.drain()
+    suite:expect(f.shaped).toBe(1)
+    suite:expect(f.xp).toBe(27)
+end)
 
 suite:test("Selecting a recipe pauses its own mesh and confirmation resumes the same controllers", function()
     local f, wheel, buttons = selectionFixture()

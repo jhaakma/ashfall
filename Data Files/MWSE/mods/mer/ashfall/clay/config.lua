@@ -115,7 +115,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 1,
         animationMesh = "Ashfall\\pot\\cup1_anim.nif",
         craftingMethod = "wheel",
-        difficulty = 10,
+        difficulty = 25,
         canDecorate = true
     },
     {
@@ -126,7 +126,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 1,
         animationMesh = "ashfall\\clay\\bowl_wheel_a.nif",
         craftingMethod = "wheel",
-        difficulty = 10,
+        difficulty = 25,
         canDecorate = true,
     },
     --goblet
@@ -138,7 +138,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 1,
         animationMesh = "Ashfall\\pot\\gob_anim.nif",
         craftingMethod = "wheel",
-        difficulty = 15,
+        difficulty = 30,
         canDecorate = true
     },
     {
@@ -150,7 +150,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 1,
         animationMesh = "Ashfall\\clay\\plate_anim_01.nif",
         craftingMethod = "wheel",
-        difficulty = 15,
+        difficulty = 30,
         canDecorate = true,
     },
     {
@@ -161,7 +161,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 1,
         animationMesh = "Ashfall\\pot\\flask_anim.nif",
         craftingMethod = "wheel",
-        difficulty = 15,
+        difficulty = 30,
         canDecorate = true,
     },
 
@@ -175,7 +175,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 2,
         animationMesh = "Ashfall\\pot\\jug_anim.nif",
         craftingMethod = "wheel",
-        difficulty = 20,
+        difficulty = 35,
         canDecorate = true,
     },
     {
@@ -187,7 +187,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 2,
         animationMesh = "Ashfall\\pot\\pot1_anim.nif",
         craftingMethod = "wheel",
-        difficulty = 20,
+        difficulty = 35,
         canDecorate = true,
     },
     {
@@ -201,7 +201,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 2,
         animationMesh = "ashfall\\clay\\teapot2_a.nif",
         craftingMethod = "wheel",
-        difficulty = 30,
+        difficulty = 45,
         canDecorate = true,
         description = "Set this teapot on a hot grill to brew tea. Holds 100 units.",
     },
@@ -215,7 +215,7 @@ clayConfig.potteryRecipes = {
         clayAmount = 3,
         animationMesh = "ashfall\\clay\\amphora_a.nif",
         craftingMethod = "wheel",
-        difficulty = 35,
+        difficulty = 50,
         canDecorate = true,
         description = "A large workshop vessel that holds 300 units of water after firing.",
     },
@@ -343,6 +343,8 @@ clayConfig.potteryDecals = {
     { id = "crack-wide-shear", texturePath = "textures\\Ashfall\\clay\\crack-wide-shear.dds", uvIndex = 1 },
 }
 
+local gobletAccentUV = { marker = "POTTERY_DECOR_GOBLET", uvIndex = 3 }
+
 ---@type Ashfall.Clay.DecorationData[]
 clayConfig.decorations = {
 
@@ -377,6 +379,7 @@ clayConfig.decorations = {
     {
         id = "slip_2",
         name = "Clay Slip 1",
+        uvOverride = gobletAccentUV,
         description = "A white clay slip with black painted geometric pattern.",
         textures = {
             raw = "textures\\Ashfall\\clay\\pttn_1_r.dds",
@@ -392,6 +395,7 @@ clayConfig.decorations = {
     {
         id = "slip_3",
         name = "Clay Slip 2",
+        uvOverride = gobletAccentUV,
         description = "A white clay slip with black painted geometric pattern.",
         textures = {
             raw = "textures\\Ashfall\\clay\\pttn_2_r.dds",
@@ -408,6 +412,7 @@ clayConfig.decorations = {
     {
         id = "bonemealslip",
         name = "Bonemeal Slip 1",
+        uvOverride = gobletAccentUV,
         description = "Bonemeal leaves a pale maze of angled lines on exposed clay.",
         textures = {
             raw = "textures\\Ashfall\\clay\\bonemeal-slip_r.dds",
@@ -422,6 +427,7 @@ clayConfig.decorations = {
     {
         id = "bonemealslip2",
         name = "Bonemeal Slip 2",
+        uvOverride = gobletAccentUV,
         description = "Bonemeal paints a band of hooked waves in ivory over bare clay.",
         textures = {
             raw = "textures\\Ashfall\\clay\\bonemeal-slip-2_r.dds",
@@ -436,6 +442,7 @@ clayConfig.decorations = {
     {
         id = "scaleimprint",
         name = "Scale Imprint",
+        uvOverride = gobletAccentUV,
         description = "Overlapping scallops pressed into the clay with scales.",
         textures = {
             raw = "textures\\Ashfall\\clay\\scale-imprint_r.dds",

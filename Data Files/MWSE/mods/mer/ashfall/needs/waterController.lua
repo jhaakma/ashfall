@@ -7,8 +7,10 @@
 local LiquidContainer = require "mer.ashfall.liquid.LiquidContainer"
 local thirstController = require("mer.ashfall.needs.thirstController")
 local common = require("mer.ashfall.common.common")
-local logger = common.createLogger("waterController")
 local config = require("mer.ashfall.config").config
+local TileDropper = require("CraftingFramework").TileDropper
+
+local logger = common.createLogger("waterController")
 local foodConfig = common.staticConfigs.foodConfig
 local teaConfig = common.staticConfigs.teaConfig
 
@@ -226,6 +228,39 @@ local function drinkFromContainer(e)
         local source = LiquidContainer.createFromInventory(e.item, e.itemData)
         if not source then logger:error("Could not create liquid container from inventory") return end
 
+        local inventory = tes3ui.menuMode() and tes3ui.findMenu("MenuInventory")
+        if inventory and not inventory.visible then inventory = nil end
+        local item, itemData = e.item, e.itemData
+        local function consume(action)
+            local previousAmount = source.waterAmount
+            action()
+            if not inventory or source.waterAmount >= previousAmount then return end
+
+            -- Native equip releases the held vessel. Re-select its tile after the click completes.
+            timer.frame.delayOneFrame(function()
+                if not tes3ui.menuMode() or tes3ui.findMenu("MenuInventory") ~= inventory
+                    or not inventory.visible or tes3ui.getCursorTile() then return end
+                for _, entry in ipairs(TileDropper.getInventoryTiles()) do
+                    local tile = entry.tile
+                    if tile.item == item and tile.itemData == itemData and tile.count == 1
+                        and not tile.isEquipped then
+                        entry.element:triggerEvent("mouseClick")
+                        TileDropper.resetTiles()
+                        return
+                    end
+                end
+            end)
+        end
+
+        local function drink()
+            doDrinkWater(source)
+        end
+
+        local function eat()
+            if source.requiresServing then return end
+            event.trigger("Ashfall:eatStew", { data = itemData.data })
+        end
+
         local doPrompt
         if isStew then
             doPrompt = source.requiresServing or (hungerFull and thirstFull)
@@ -246,6 +281,7 @@ local function drinkFromContainer(e)
             local message = string.format("%s (%d/%d)", waterName, currentAmount, maxAmount)
             tes3ui.showMessageMenu{
                 message = message,
+                leaveMenuMode = not inventory,
                 buttons = {
                     {
                         text = "Drink",
@@ -258,7 +294,7 @@ local function drinkFromContainer(e)
                         ---@diagnostic disable-next-line
                         tooltipDisabled = { text = common.messages.serveBeforeDrinkingTea },
                         callback = function()
-                            doDrinkWater(source)
+                            consume(drink)
                         end
                     },
                     {
@@ -275,8 +311,7 @@ local function drinkFromContainer(e)
                                 or "You must finish cooking the stew."
                         },
                         callback = function()
-                            if source.requiresServing then return end
-                            event.trigger("Ashfall:eatStew", { data = e.itemData.data})
+                            consume(eat)
                         end
                     },
                     {
@@ -323,13 +358,8 @@ local function drinkFromContainer(e)
                 },
                 cancels = true,
             }
-        --If water is dirty, give option to drink or empty
         else
-            if e.itemData.data.stewLevels then
-                event.trigger("Ashfall:eatStew", { data = e.itemData.data})
-            else
-                doDrinkWater(source)
-            end
+            consume(isStew and eat or drink)
         end
     end
 end

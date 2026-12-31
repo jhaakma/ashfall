@@ -105,7 +105,7 @@ local function fixture()
             messageBox = noop, addSpell = noop, removeItem = removeItem, removeSound = noop,
             playSound = function(e) if e.sound == "Torch Out" then f.torchOut = true end end,
         },
-        tes3ui = { updateInventoryTiles = noop, updateContentsMenuTiles = noop, updateBarterMenuTiles = noop,
+        tes3ui = { menuMode = noop, updateInventoryTiles = noop, updateContentsMenuTiles = noop, updateBarterMenuTiles = noop,
             forcePlayerInventoryUpdate = noop, showMessageMenu = function(menu) f.menu = menu end },
         mwscript = { addSpell = noop, removeSpell = noop, removeItem = removeItem },
     }, { __index = _G })
@@ -168,6 +168,7 @@ local function fixture()
     function globals.require(name)
         if name == "CraftingFramework" then
             return {
+                TileDropper = f.tileDropper,
                 Material = { getMaterial = function() return wood end },
                 ReferenceManager = { new = function() return { iterateReferences = noop } end },
             }
@@ -437,6 +438,38 @@ suite:test("Only fuel removed from storage is credited after stock changes", fun
     suite:expect(f.wood).toBe(0)
     suite:expect(f.fire.data.fuelLevel).toBe(2.5)
 end)
+
+suite:test("Add Water uses whole slider units and transfers the exact amount at the maximum", function()
+    local f = fixture()
+    local fractionalMax = 94.360968333855
+    local cases = {
+        { source = fractionalMax, sliderMax = 94, selected = 94, transferred = fractionalMax },
+        { source = fractionalMax, sliderMax = 94, selected = 20, transferred = 20 },
+        { source = fractionalMax, sliderMax = 94, selected = 94, refill = 98.6, transferred = 1.4 },
+        { source = 1.2, sliderMax = 1, selected = 0, transferred = 0 },
+        { source = 1.2, sliderMax = 1, selected = 1, transferred = 1.2 },
+    }
+    for _, case in ipairs(cases) do
+        local source = vessel("kettle", { waterAmount = case.source })
+        local target = vessel("pot", {})
+        local selection = { item = source.object, itemData = source }
+        f.common.helper.showInventorySelectMenu = function(menu)
+            assert(menu.filter(selection))
+            menu.callback(selection)
+        end
+        f.load(actions .. "addWater").callback(target)
+        f.advance()
+        suite:expect(f.slider.max).toBe(case.sliderMax)
+        suite:expect(f.slider.table.amount).toBe(case.sliderMax)
+        assert(f.slider.max > f.slider.min)
+        f.slider.table.amount = case.selected
+        target.data.waterAmount = case.refill
+        f.slider.okayCallback()
+        assert(math.abs((target.data.waterAmount or 0) - (case.refill or 0) - case.transferred) < 1e-9)
+        assert(math.abs((source.data.waterAmount or 0) - case.source + case.transferred) < 1e-9)
+    end
+end)
+
 suite:test("Carried and placed vessel tooltips show one liquid heading with state and amount", function()
     local f = fixture()
     local food = f.modules["config.foodConfig"]
@@ -1831,6 +1864,122 @@ end)
 local function stew(amount, id)
     return vessel(id or "bowl", { waterAmount = amount, waterHeat = 100, stewLevels = { meat = 100 }, stewProgress = 100 })
 end
+
+local function heldVesselFixture()
+    local f = fixture()
+    local ui = f.globals.tes3ui
+    f.inventory = { visible = true }
+    f.tiles = {}
+    ui.menuMode = function() return f.inventory ~= nil end
+    ui.findMenu = function(id) assert(id == "MenuInventory") return f.inventory end
+    ui.getCursorTile = function() return f.held end
+    f.tileDropper = {
+        getInventoryTiles = function() return f.tiles end,
+        resetTiles = noop,
+    }
+    f.load("camping.stewerController")
+    f.load("needs.waterController")
+    function f.addTile(vessel, count, equipped)
+        local tile = { item = vessel.object, itemData = vessel, count = count or 1, isEquipped = equipped }
+        table.insert(f.tiles, { tile = tile, element = { triggerEvent = function(_, eventName)
+            assert(eventName == "mouseClick" and not f.held)
+            f.held = tile
+        end } })
+        return tile
+    end
+    function f.use(vessel)
+        f.trigger("equip", { item = vessel.object, itemData = vessel, reference = f.player })
+        f.held = nil -- Native equip releases the cursor before the next frame.
+    end
+    return f
+end
+
+suite:test("Using a held tea cup repeatedly consumes only that cup and keeps it held when empty", function()
+    local f = heldVesselFixture()
+    local cup = vessel("kettle", { waterType = "herb", waterAmount = 16, waterHeat = 50, teaProgress = 100 })
+    local spare = vessel("kettle", { waterAmount = 40 })
+    spare.object = cup.object
+    f.addTile(spare)
+    local tile = f.addTile(cup)
+    f.use(cup)
+    f.advance()
+    assert(f.held == tile)
+    suite:expect(cup.data.waterAmount).toBe(6)
+    f.thirst = 10
+    f.use(cup)
+    f.advance()
+    assert(f.held == tile and cup.data.waterAmount == nil)
+    suite:expect(f.tea.amountDrank).toBe(6)
+    suite:expect(spare.data.waterAmount).toBe(40)
+    f.use(cup)
+    f.advance()
+    assert(not f.held, "An already empty cup must stay native")
+end)
+
+suite:test("A vessel prompt stays in inventory and never replaces a different cursor item", function()
+    local f = heldVesselFixture()
+    local cup = vessel("kettle", { waterAmount = 10, waterType = "dirty" })
+    local other = vessel("kettle", { waterAmount = 20, waterType = "dirty" })
+    other.object = cup.object
+    local otherTile = f.addTile(other)
+    f.addTile(cup)
+    f.use(cup)
+    suite:expect(f.menu.leaveMenuMode).toBe(false)
+    assert(f.menu.cancels and cup.data.waterAmount == 10)
+    f.advance()
+    assert(not f.held and cup.data.waterAmount == 10, "Cancel must not schedule cursor pickup")
+    f.held = otherTile
+    f.menu.buttons[1].callback()
+    f.advance()
+    assert(f.held == otherTile and cup.data.waterAmount == nil)
+    suite:expect(other.data.waterAmount).toBe(20)
+
+    f.thirst = 20
+    f.use(other)
+    f.menu.buttons[1].callback()
+    f.advance()
+    assert(f.held == otherTile and other.data.waterAmount == nil)
+end)
+
+suite:test("Holding a bowl serves a meal without bypassing pot or teapot serving requirements", function()
+    local f = heldVesselFixture()
+    f.common.staticConfigs.bottleList.pot.type = "cookingPot"
+    f.common.staticConfigs.bottleList.teapot = { capacity = 100, type = "kettle", isTeapot = true }
+    local pot = stew(20, "pot")
+    f.addTile(pot)
+    f.use(pot)
+    assert(not f.menu.buttons[2].enableRequirements())
+    f.menu.buttons[2].callback()
+    suite:expect(pot.data.waterAmount).toBe(20)
+
+    local teapot = vessel("teapot", { waterAmount = 20, waterType = "herb", teaProgress = 100 })
+    f.addTile(teapot)
+    f.use(teapot)
+    assert(not f.menu.buttons[1].enableRequirements())
+    f.menu.buttons[1].callback()
+    suite:expect(teapot.data.waterAmount).toBe(20)
+
+    local bowl = stew(10)
+    local tile = f.addTile(bowl)
+    f.use(bowl)
+    f.advance()
+    assert(f.held == tile and bowl.data.waterAmount == nil)
+    suite:expect(f.hunger).toBe(0)
+end)
+
+suite:test("Vessel use leaves equipped items, stacks and closed inventory alone", function()
+    for _, condition in ipairs({ "equipped", "stacked", "closed", "replaced" }) do
+        local f = heldVesselFixture()
+        local cup = vessel("kettle", { waterAmount = 5 })
+        f.addTile(cup, condition == "stacked" and 2 or 1, condition == "equipped")
+        if condition == "closed" then f.inventory = nil end
+        f.use(cup)
+        if condition == "replaced" then f.inventory = { visible = true } end
+        f.advance()
+        assert(not f.held and cup.data.waterAmount == nil, condition)
+    end
+end)
+
 suite:test("Player gets hot stew duration even after the bowl empties", function()
     local f = fixture()
     f.load("camping.stewerController")

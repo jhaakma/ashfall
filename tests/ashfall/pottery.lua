@@ -107,7 +107,7 @@ local function potteryFixture(simulate)
     return f
 end
 
-suite:test("Both Pottery 10 shaping methods offer distinct cups and bowls with matching vessel uses", function()
+suite:test("Hand-shaped cups and bowls unlock at Pottery 10 and wheel variants at 25", function()
     local f = potteryFixture()
     local expected = {
         hand = { ashfall_raw_cup_hand = "Cup", ashfall_raw_bowl_01 = "Bowl" },
@@ -117,7 +117,12 @@ suite:test("Both Pottery 10 shaping methods offer distinct cups and bowls with m
         local found = {}
         for _, recipe in ipairs(f.recipes.getAllRecipesByMethod(method)) do
             if names[recipe.id] then
-                assert(recipe.name == names[recipe.id] and recipe.clayAmount == 1 and recipe:canCraft())
+                assert(recipe.name == names[recipe.id] and recipe.clayAmount == 1)
+                local requiredSkill = method == "wheel" and 25 or 10
+                f.skill.current = requiredSkill - 1
+                suite:expect(recipe:canCraft()).toBe(false)
+                f.skill.current = requiredSkill
+                suite:expect(recipe:canCraft()).toBe(true)
                 assert(f.recipes.getRecipeByFiredItemId(recipe.firedItemId) == recipe)
                 assert(f.recipes.registeredBrokenActivators[recipe.brokenId])
                 assert((recipe.animationMesh ~= nil) == (method == "wheel"))
@@ -1661,6 +1666,60 @@ suite:test("Baking during a wait stops at the cooking threshold or earlier dousi
     end
 end)
 
+suite:test("Only Clay Slips, Bonemeal Slips and Scale Imprint on a marked goblet use the fourth decoration UV set", function()
+    local f = potteryFixture()
+    f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
+    f.modules["mer.ashfall.clay.Decoration.Decoration"] = nil
+    f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
+    f.table.traverse = function(roots)
+        local index = 0
+        return function()
+            index = index + 1
+            return roots[index]
+        end
+    end
+    local registry = f.require("mer.ashfall.clay.Decoration.Decoration")
+    for _, finish in ipairs(f.require("mer.ashfall.clay.config").decorations) do
+        registry.registerDecoration(finish)
+    end
+
+    local function check(finish, fired, marked, textureSets, expected)
+        local properties = { maps = {} }
+        function properties:clone() return self end
+        function properties:addDecalMap(texture)
+            local map = { texture = texture }
+            self.maps[#self.maps + 1] = map
+            return map
+        end
+        local model = {
+            texturingProperty = properties,
+            data = { textureSets = textureSets },
+            getObjectByName = function(_, name)
+                if marked and name == "POTTERY_DECOR_GOBLET" then return {} end
+            end,
+            updateProperties = noop,
+        }
+        if fired then finish:applyFired(model) else finish:applyRaw(model) end
+        suite:expect(#properties.maps).toBe(1)
+        suite:expect(properties.maps[1].texCoordSet).toBe(expected)
+    end
+
+    for _, id in ipairs({ "slip_2", "slip_3", "bonemealslip", "bonemealslip2", "scaleimprint" }) do
+        local finish = assert(registry.getDecoration(id))
+        for _, fired in ipairs({ false, true }) do
+            check(finish, fired, true, 4, 3)
+            check(finish, fired, true, 3, 2)
+            check(finish, fired, false, 4, 2)
+        end
+    end
+    for _, id in ipairs({ "slip_1", "charcoalslip2", "ashsaltglaze" }) do
+        local finish = assert(registry.getDecoration(id))
+        for _, fired in ipairs({ false, true }) do
+            check(finish, fired, true, 4, 2)
+        end
+    end
+end)
+
 suite:test("Pottery prices count craftsmanship, finish, damage and liquids separately", function()
     local f = potteryFixture()
     f.common.staticConfigs = { teaConfig = { teaTypes = { tea = { priceMultiplier = 4 } } } }
@@ -1745,13 +1804,19 @@ suite:test("Pottery gates shapes and sets difficulty-adjusted quality independen
     local function quality(id, temper)
         return f.raw.createPotteryRef{ objectId = id, tempered = temper }.data.quality
     end
+    suite:expect(quality("ashfall_raw_cup_hand")).toBe(0.1)
+    f.skill.current = 25
     suite:expect(quality("ashfall_raw_cup_01")).toBe(0.1)
     f.skill.current, f.common.skills.bushcrafting.current = 90, 1
     suite:expect(goblet:canCraft()).toBe(true)
-    suite:expect(quality("ashfall_raw_cup_01")).toBe(0.9)
+    suite:expect(quality("ashfall_raw_cup_01")).toBe(0.75)
     f.common.skills.survival.current = 0
-    suite:expect(quality("ashfall_raw_cup_01", true)).toBe(0.9)
-    suite:expect(quality(goblet.id)).toBe(0.85)
+    suite:expect(quality("ashfall_raw_cup_01", true)).toBe(0.75)
+    suite:expect(quality(goblet.id)).toBe(0.7)
+    f.skill.current = 29
+    suite:expect(goblet:canCraft()).toBe(false)
+    f.skill.current = 30
+    suite:expect(goblet:canCraft()).toBe(true)
     f.skill.current = 150
     suite:expect(quality(goblet.id)).toBe(1)
 end)
@@ -1785,6 +1850,8 @@ suite:test("A novice can hand-shape and fire one tempered bowl without a wheel",
     local raw = f.raw:new{ reference = f.last }
     assert(raw:completeFiring())
     suite:expect(f.last.object.id).toBe("ashfall_clay_bowl_01")
+    suite:expect(f.xp[1]).toBe(10)
+    suite:expect(f.xp[2]).toBe(10)
     assert(f.last.data.Ashfall_FiredPottery.tempered)
     suite:expect(f.last.data.Ashfall_FiredPottery.quality).toBe(0.1)
     assert(f.recipes.registeredBrokenActivators.ashfall_bowl_break_01)
@@ -1812,19 +1879,19 @@ suite:test("Flask and jug use matching wheel shapes and unlock independently of 
         suite:expect(f.last.data.Ashfall_FiredPottery.decorationId).toBe("slip")
         assert(f.recipes.registeredBrokenActivators["ashfall_" .. shape .. "_break_01"])
     end
-    verify("flask", 15, 1)
-    verify("jug", 20, 2)
+    verify("flask", 30, 1)
+    verify("jug", 35, 2)
 end)
 
-suite:test("A one-lump wheel plate unlocks at Pottery 15 and keeps its finish when fired", function()
+suite:test("A one-lump wheel plate unlocks at Pottery 30 and keeps its finish when fired", function()
     local f = potteryFixture()
     local plate = assert(f.recipes.getRecipeByRawItemId("ashfall_raw_plate_01"))
     suite:expect(plate.craftingMethod).toBe("wheel")
     suite:expect(plate.clayAmount).toBe(1)
     suite:expect(plate.animationMesh:lower()).toBe("ashfall\\clay\\plate_anim_01.nif")
-    f.skill.current = 14
+    f.skill.current = 29
     assert(not plate:canCraft())
-    f.skill.current = 15
+    f.skill.current = 30
     assert(plate:canCraft() and plate.canDecorate)
     local raw = f.raw.createPotteryRef{ objectId = plate.id, tempered = true }
     raw.data.decorationId = "slip"
@@ -1836,16 +1903,16 @@ suite:test("A one-lump wheel plate unlocks at Pottery 15 and keeps its finish wh
     assert(f.recipes.registeredBrokenActivators.ashfall_plate_break_01)
 end)
 
-suite:test("The two-lump teapot unlocks at Pottery 30 and retains its slip when fired", function()
+suite:test("The two-lump teapot unlocks at Pottery 45 and retains its slip when fired", function()
     local f = potteryFixture()
     local recipe = assert(f.recipes.getRecipeByRawItemId("ashfall_teapot_raw_01"))
     assert(recipe:isFeatureEnabled() and recipe.canDecorate)
     suite:expect(recipe.craftingMethod).toBe("wheel")
     suite:expect(recipe.clayAmount).toBe(2)
     suite:expect(recipe.brokenId).toBe("ashfall_teapot_break_01")
-    f.skill.current = 29
+    f.skill.current = 44
     assert(not recipe:canCraft())
-    f.skill.current = 30
+    f.skill.current = 45
     assert(recipe:canCraft())
     local pot = f.raw.createPotteryRef{ objectId = recipe.id, tempered = true }
     pot.data.decorationId = "slip"
@@ -2019,28 +2086,28 @@ suite:test("Inventory pottery icons cache separate persisted fracture decals", f
     assert(branch.crack == "crack-branch" and rim.crack == "crack-rim" and legacy.crack == "cracks")
 end)
 
-suite:test("Amphora requires three clay at Pottery 35 and still fires in ten hours", function()
+suite:test("Amphora requires three clay at Pottery 50 and still fires in ten hours", function()
     local f = potteryFixture()
     local recipe = assert(f.recipes.getRecipeByRawItemId("ashfall_amphora_raw_01"))
     suite:expect(recipe.clayAmount).toBe(3)
     suite:expect(recipe.craftingMethod).toBe("wheel")
-    f.skill.current = 34
+    f.skill.current = 49
     suite:expect(recipe:canCraft()).toBe(false)
-    f.skill.current = 35
+    f.skill.current = 50
     suite:expect(recipe:canCraft()).toBe(true)
     local amphora = f.raw.createPotteryRef{ objectId = recipe.id }
     suite:expect(amphora:getFiringTimeHours()).toBe(10)
 end)
 
-suite:test("The two-lump cooking pot unlocks at Pottery 20 without experimental recipes", function()
+suite:test("The two-lump cooking pot unlocks at Pottery 35 without experimental recipes", function()
     local f = potteryFixture()
     local recipe = assert(f.recipes.getRecipeByRawItemId("ashfall_pot1_raw"))
     assert(recipe:isFeatureEnabled() and recipe.canDecorate)
     suite:expect(recipe.craftingMethod).toBe("wheel")
     suite:expect(recipe.clayAmount).toBe(2)
-    f.skill.current = 19
+    f.skill.current = 34
     assert(not recipe:canCraft())
-    f.skill.current = 20
+    f.skill.current = 35
     assert(recipe:canCraft())
     local pot = f.raw.createPotteryRef{ objectId = recipe.id, tempered = true }
     pot.data.decorationId = "slip"
@@ -2228,17 +2295,17 @@ suite:test("Firing preserves quality, temper, finish and cracks without rolling 
     cup:getHeatedItem():setHeatData{ currentTemperature = 15, lastTemperatureUpdate = 0.75 }
     f.math.random = function() error("Firing completion must not roll for removal") end
     cup:completeFiring()
-    suite:expect(f.last.data.Ashfall_FiredPottery.quality).toBe(0.9)
+    suite:expect(f.last.data.Ashfall_FiredPottery.quality).toBe(0.75)
     suite:expect(f.last.data.Ashfall_FiredPottery.crackVariant).toBe("crack-rim")
     suite:expect(f.last.data.Ashfall_FiredPottery.tempered).toBe(true)
-    suite:expect(f.xp[1]).toBe(5)
+    suite:expect(f.xp[1]).toBe(12.5)
     cup:completeFiring()
     suite:expect(#f.xp).toBe(1)
     local inventory = { data = table.deepcopy(f.last.data) }
     local labels = {}
     f.common.helper.addLabelToTooltip = function(_, text) labels[text] = true end
     f.fired.onUiObjectTooltip{ object = f.last.object, itemData = inventory }
-    for _, label in ipairs({ "Craftsmanship: Masterwork (90)", "Cracked" }) do
+    for _, label in ipairs({ "Craftsmanship: Fine (75)", "Cracked" }) do
         suite:expect(labels[label]).toBe(true)
     end
     assert(not labels.Tempered and not labels.Slip)
@@ -2246,6 +2313,7 @@ end)
 
 suite:test("Ashfall's world indicator shows a newly fired cup's heat and craftsmanship before pickup", function()
     local f = potteryFixture()
+    f.skill.current = 25
     local camp = f.require("mer.ashfall.camping.campfire.Campfire")
     camp.getStageForHeat = function(heat) return heat >= 15 and camp.STAGES.firing or nil end
     local cup = f.raw.createPotteryRef{ objectId = "ashfall_raw_cup_01", tempered = true }
@@ -2313,7 +2381,7 @@ suite:test("Failed replacement keeps the raw piece and legacy pottery needs no c
     f.tes3.createReference = create
     cup:completeFiring()
     suite:expect(#f.fired:new{ reference = f.last }:getTooltips()).toBe(0)
-    suite:expect(f.xp[1]).toBe(10)
+    suite:expect(f.xp[1]).toBe(25)
 end)
 
 suite:test("Basic brick firing limits practice and clears heat data only on safe pickup", function()
@@ -2537,6 +2605,7 @@ end)
 
 suite:test("Rain and inventory hide drying estimates until the piece can dry", function()
     local f = potteryFixture(true)
+    f.skill.current = 25
     local cup = makeCup(f, nil, 0, 1)
     f.tes3.weather = { rain = 4, thunder = 5 }
     f.tes3.getCurrentWeather = function() return { index = f.tes3.weather.rain } end
