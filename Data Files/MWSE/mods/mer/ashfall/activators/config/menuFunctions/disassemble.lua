@@ -9,6 +9,10 @@ return {
     text = "Disassemble",
     ---@param reference tes3reference
     showRequirements = function(reference)
+        if Campfire.canDisassemble(reference) and not reference.data.isLit
+            and reference.baseObject.id:lower() == require("mer.ashfall.clay.config").baking.oven.id then
+            return true
+        end
         return Campfire.canDisassemble(reference)
             and reference.supportsLuaData
             and not reference.data.isLit

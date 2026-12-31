@@ -534,11 +534,9 @@ function Planter:harvest()
 end
 
 function Planter:getTooltipMessages()
-    local messages = {}
-    if self.waterAmount > 0 then
-        table.insert(messages,
-            string.format("Water: %d/%d", math.floor(self.waterAmount), self.MAX_WATER_AMOUNT))
-    end
+    local messages = {
+        string.format("Water: %d/%d", math.floor(self.waterAmount), self.MAX_WATER_AMOUNT),
+    }
     if self.plantId then
         if self.plantProgress < 1 then
             table.insert(messages, string.format("Growth: %d%%", self.plantProgress*100))

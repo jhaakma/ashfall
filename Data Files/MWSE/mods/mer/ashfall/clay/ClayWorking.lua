@@ -1,10 +1,8 @@
 local common = require("mer.ashfall.common.common")
-local config = require("mer.ashfall.config").config
 local logger = common.createLogger("ClayTemper")
 local RawClay = require("mer.ashfall.clay.RawClay")
+local Ingredients = require("mer.ashfall.clay.Ingredients")
 local PotteryRecipe = require("mer.ashfall.clay.PotteryRecipe")
-local CraftingFramework = require("CraftingFramework")
-local CarryableContainer = CraftingFramework.CarryableContainer
 local UnfiredPottery = require("mer.ashfall.clay.UnfiredPottery")
 local Temper = require("mer.ashfall.clay.Temper")
 local MortarAndPestle = require("mer.ashfall.clay.MortarAndPestle")
@@ -22,9 +20,6 @@ local ShapingMenu = require("mer.ashfall.clay.ShapingMenu")
 local ClayWorking    = {
     ---@type table<string, boolean>
     animationActivatorIds = {},
-    TEMPER_HOURS_PASSED = 0.1,
-    TEMPER_SECONDS_TAKEN = 3,
-
     SHAPING_HOURS_PASSED = 0.1,
     SHAPING_SECONDS_TAKEN = 3,
 }
@@ -41,69 +36,68 @@ function ClayWorking.registerActivatorId(id)
     logger:debug("Registered clay working activator id: %s", id)
 end
 
----Add temper to clay
----@param reference tes3reference
-function ClayWorking.addTemper(reference)
-    CarryableContainer.removeItem{
-        reference = tes3.player,
-        item = Temper.temperId,
-        count = 1,
-        playSound = false,
-    }
-    tes3.playSound{
-        reference = reference,
-        sound = "corpDRAG"
-    }
-
-    timer.start{
-        type = timer.real,
-        duration = ClayWorking.TEMPER_SECONDS_TAKEN * 0.5,
-        callback = function()
-            local tempered = Temper:new{ reference = reference }
-            if tempered then
-                tempered:addTemper()
-                tes3.playSound{
-                    reference = reference,
-                    sound = "corpDRAG"
-                }
+---Run the hand-shaping action and award practice after a shape is created.
+function ClayWorking.shapeByHand(reference, recipe, createShape)
+    if reference.deleted or not recipe or recipe.craftingMethod ~= "hand" or not recipe:canCraft() then return false end
+    local handle = tes3.makeSafeObjectHandle(reference)
+    tes3.playSound{ reference = reference, sound = "corpDRAG" }
+    common.helper.fadeTimeOut(ClayWorking.SHAPING_HOURS_PASSED,
+        ClayWorking.SHAPING_SECONDS_TAKEN, nil, nil, function()
+            if not handle:valid() or reference.deleted then return end
+            if createShape(reference) then
+                common.skills.pottery:exercise(recipe.difficulty)
             end
-        end
-    }
-    common.helper.fadeTimeOut(ClayWorking.TEMPER_HOURS_PASSED,
-        ClayWorking.TEMPER_SECONDS_TAKEN, function() end)
+        end)
+    return true
 end
 
 --Open the clay working menu
 function ClayWorking.openCraftMenu(reference)
+    local handle = tes3.makeSafeObjectHandle(reference)
+    if not handle:valid() or reference.deleted then return end
     local isTempered = Temper.isTempered{ reference = reference }
+    local clayAmount = 1
 
     ShapingMenu:new{
         title = "Clay Working",
         clayId = RawClay.rawClayId,
         recipes = PotteryRecipe.getAllRecipesByMethod("hand"),
-        clayAmount = 1,
+        clayAmount = clayAmount,
         okayCallback = function(results)
-            tes3.playSound{
-                reference = reference,
-                sound = "corpDRAG"
-            }
-            timer.start{
-                type = timer.real,
-                duration = ClayWorking.SHAPING_SECONDS_TAKEN * 0.5,
-                callback = function()
-                    local itemId = results.selectedShapeId
-                    UnfiredPottery.createPotteryRef{
-                        objectId = itemId,
-                        cell = reference.cell,
-                        position = reference.position,
-                        tempered = isTempered,
-                    }
-                    reference:delete()
+            local recipe = PotteryRecipe.getRecipeByRawItemId(results.selectedShapeId)
+            if not handle:valid() or not recipe or recipe.clayAmount ~= clayAmount then return end
+            ClayWorking.shapeByHand(reference, recipe, function(clay)
+                if not recipe:canCraft() or common.helper.getStackCount(clay) < clayAmount then return end
+                local tempered = Temper.isTempered{ reference = clay }
+                local applyTemper = results.applyTemper and not tempered
+                local shards
+                if applyTemper then
+                    if not MortarAndPestle.playerHasMortarAndPestle() then
+                        tes3.messageBox("You need a mortar and pestle to add temper.")
+                        return
+                    end
+                    local consumed
+                    consumed, shards = Temper.consume(clayAmount)
+                    if not consumed then
+                        tes3.messageBox("You no longer have enough broken pottery to add temper.")
+                        return
+                    end
                 end
-            }
-            common.helper.fadeTimeOut(ClayWorking.SHAPING_HOURS_PASSED,
-                ClayWorking.SHAPING_SECONDS_TAKEN, function()
-                end)
+                local ok, pottery = pcall(UnfiredPottery.createPotteryRef, {
+                    objectId = recipe.id,
+                    cell = clay.cell,
+                    position = clay.position,
+                    tempered = tempered or applyTemper,
+                })
+                if not ok then logger:error("Could not finish shaping %s: %s", recipe.id, pottery) end
+                if not ok or not pottery then
+                    Ingredients.refund(shards)
+                    return
+                end
+                common.helper.reduceReferenceStack(clay, clayAmount)
+                if applyTemper then common.skills.pottery:exercise(2) end
+                return pottery
+            end)
         end,
         hasTemper = isTempered,
     }:show()
@@ -115,7 +109,6 @@ function ClayWorking.isClay(reference)
 end
 
 ---On activate: Show message box with:
---- - Temper clay
 --- - Work Clay
 --- - Pick Up
 --- - Cancel
@@ -136,33 +129,6 @@ function ClayWorking.onActivate(e)
         message = "Clay Working",
         buttons = {
             {
-                text = "Temper Clay",
-                callback = function()
-                    ClayWorking.addTemper(clayRef)
-                end,
-                showRequirements = function()
-                    return not Temper.isTempered{ reference = clayRef }
-                end,
-                enableRequirements = function()
-                    local hasTemper = Temper.getPlayerTemperCount() > 0
-                    local hasMortarAndPestle = MortarAndPestle.playerHasMortarAndPestle()
-                    return hasTemper
-                        and hasMortarAndPestle
-                end,
-                tooltip = function()
-                    return {
-                        header = "Requirements:",
-                        text = "- 1x Broken Pottery\n- Mortar and Pestle",
-                    }
-                end,
-                tooltipDisabled = function()
-                    return {
-                        header = "Requirements:",
-                        text = "- 1x Broken Pottery\n- Mortar and Pestle",
-                    }
-                end,
-            },
-            {
                 text = "Work Clay",
                 callback = function()
                     timer.delayOneFrame(function()
@@ -174,7 +140,7 @@ function ClayWorking.onActivate(e)
                 text = "Pick Up",
                 callback = function()
                     timer.delayOneFrame(function()
-                        common.helper.pickUp(clayRef, true)
+                        common.helper.pickUpToInventory(clayRef, true)
                     end)
                 end
             }

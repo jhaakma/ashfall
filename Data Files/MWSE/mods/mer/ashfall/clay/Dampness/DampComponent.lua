@@ -2,9 +2,6 @@ local common = require("mer.ashfall.common.common")
 local logger = common.createLogger("Dampness")
 local ItemInstance = require("CraftingFramework.carryableContainers.components.ItemInstance")
 local DampVisuals = require("mer.ashfall.clay.Dampness.DampVisuals")
-local TimeGapSimulator = require("CraftingFramework.components.TimeGapSimulator")
-local HeatUtil = require("mer.ashfall.heat.HeatUtil")
-local HeatCurve = require("mer.ashfall.heat.HeatCurve")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 
 ---Class for managing dampness effect on pottery
@@ -53,15 +50,37 @@ function DampComponent:updateVisuals()
     DampVisuals.update(self.reference.sceneNode, dampness)
 end
 
+function DampComponent:getDryRate(heat)
+    local heatFactor = math.clamp((heat or 0) / Campfire.STAGES.firing.minTemp, 0, 1)
+    return self._dryRate + (self.HEATED_DRY_PER_HOUR - self._dryRate) * heatFactor
+end
+
+---Forecast time to a moisture threshold under cover, without advancing the item.
+---Use the same heat samples as a wait. Once the fire dies, finish at the air rate.
+function DampComponent:hoursUntil(threshold, heatAt, stepHours)
+    local remaining = (self.data.dampness or 0) - threshold
+    local hours = 0
+    while remaining > 0 do
+        local heat = heatAt and heatAt(hours) or 0
+        local rate = self:getDryRate(heat)
+        if heat <= 0 or remaining <= rate * stepHours then
+            return hours + remaining / rate
+        end
+        remaining = remaining - rate * stepHours
+        hours = hours + stepHours
+    end
+    return hours
+end
+
 ---Calculate dampness change toward a target value
 ---@param targetDampness number Target dampness level (0-1)
 ---@param dtHours number Time elapsed in hours
-function DampComponent:stepTowardTargetDampness(targetDampness, dtHours, timestamp)
+function DampComponent:stepTowardTargetDampness(targetDampness, dtHours, timestamp, heat)
     local currentDampness = self.data.dampness or 0
     local dampDifference = targetDampness - currentDampness
 
     -- Use different rates depending on whether we're drying or moistening
-    local rate = (dampDifference > 0) and self._moistureRate or self._dryRate
+    local rate = (dampDifference > 0) and self._moistureRate or self:getDryRate(heat)
     local maxDampChange = rate * dtHours
     local dampChange = math.clamp(dampDifference, -maxDampChange, maxDampChange)
     local newDampness = math.clamp(currentDampness + dampChange, 0, 1)
@@ -79,87 +98,6 @@ function DampComponent:stepTowardTargetDampness(targetDampness, dtHours, timesta
     )
 end
 
----@class Ashfall.Clay.DampComponent.AdvanceOptions
----@field stepHours number? -- default 0.25
----@field targetDampnessAt fun(tHours: number): number -- function returning target dampness at time t
----@field onStep fun(e: {tHours: number, dtHours: number, oldDampness: number, newDampness: number, targetDampness: number}): (boolean|nil)? -- return false to stop
----@field startTimestamp number? -- simulation timestamp for t=0
----@field heatSource tes3reference? -- optional heat source to speed up drying
----@field heatType "strong"|"weak"? -- optional heat type for calculating heat effect
----@field heatSourceSnapshot any? -- optional pre-captured heat source snapshot for time-gap simulation
-
----Advance dampness over a time gap by stepping in small slices
----@param hoursElapsed number
----@param opts Ashfall.Clay.DampComponent.AdvanceOptions
-function DampComponent:advance(hoursElapsed, opts)
-    if not opts or type(opts.targetDampnessAt) ~= "function" then
-        logger:error("DampComponent:advance() requires opts.targetDampnessAt")
-        return
-    end
-
-    local startTimestamp = opts.startTimestamp or self.data.lastUpdateTime or tes3.getSimulationTimestamp()
-
-    -- Create heat function to simulate fuel burn over time
-    local targetHeatAt
-    if not opts.heatSource then
-        targetHeatAt = function(tHours) return 0 end
-    else
-        -- Use snapshot if provided, otherwise create one
-        local snap = opts.heatSourceSnapshot or HeatCurve.snapshotFuelConsumer(opts.heatSource, opts.heatType)
-        if snap then
-            targetHeatAt = HeatCurve.makeTargetHeatFn(snap)
-        else
-            -- Fallback to constant heat if snapshot fails
-            local heat = HeatUtil.getHeat(opts.heatSource, opts.heatType) or 0
-            targetHeatAt = function(tHours) return heat end
-        end
-    end
-
-    TimeGapSimulator.advance(hoursElapsed, {
-        stepHours = opts.stepHours,
-        targetValueAt = opts.targetDampnessAt,
-        startTimestamp = startTimestamp,
-
-        getCurrentValue = function()
-            return self.data.dampness or 0
-        end,
-
-        stepTowardTarget = function(currentDampness, targetDampness, dt, timestamp)
-            -- Calculate heat at this time step
-            local tHours = timestamp - startTimestamp
-            local heatAtTime = targetHeatAt(tHours)
-
-            -- Scale drying rate based on heat
-            -- If heat >= firing temp, use heated rate; otherwise interpolate
-            local firingMinTemp = Campfire.STAGES.firing.minTemp
-            local heatFactor = math.clamp(heatAtTime / firingMinTemp, 0, 1)
-            local baseDryRate = DampComponent.DEFAULT_DRY_PER_HOUR
-            local heatedDryRate = DampComponent.HEATED_DRY_PER_HOUR
-            local scaledDryRate = baseDryRate + (heatedDryRate - baseDryRate) * heatFactor
-
-            -- Temporarily override the drying rate for this step
-            local oldDryRate = self._dryRate
-            self._dryRate = scaledDryRate
-            self:stepTowardTargetDampness(targetDampness, dt, timestamp)
-            self._dryRate = oldDryRate
-        end,
-
-        onStep = function(e)
-            -- Update visuals after each step
-            self:updateVisuals()
-
-            if opts.onStep then
-                return opts.onStep({
-                    tHours = e.tHours,
-                    dtHours = e.dtHours,
-                    oldDampness = e.oldValue,
-                    newDampness = e.newValue,
-                    targetDampness = e.targetValue,
-                })
-            end
-        end,
-    })
-end
 
 
 

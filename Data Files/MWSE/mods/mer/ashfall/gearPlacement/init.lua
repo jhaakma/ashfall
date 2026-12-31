@@ -32,4 +32,16 @@ local function onDropGear(e)
 end
 --event.register("itemDropped", onDropGear, { priority = 100})
 
-
+-- Match the water surface even in empty vessels whose scene node is culled.
+event.register("CraftingFramework:PositioningConfig", function(e)
+    local reference = e.reference
+    local scene = reference.sceneNode
+    if not scene and reference.object.mesh then
+        -- A dropped reference can be configured before it has an active scene node.
+        local loaded, mesh = pcall(tes3.loadMesh, reference.object.mesh)
+        if loaded then scene = mesh end
+    end
+    if scene and scene:getObjectByName("POT_WATER") then
+        e.config.maxSteepness = 0
+    end
+end)

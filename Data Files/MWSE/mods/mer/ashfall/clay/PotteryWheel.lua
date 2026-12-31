@@ -5,27 +5,27 @@ local UnfiredPottery = require("mer.ashfall.clay.UnfiredPottery")
 local PotteryRecipe = require("mer.ashfall.clay.PotteryRecipe")
 local CraftingFramework = require("CraftingFramework")
 local ReferenceManager = CraftingFramework.ReferenceManager
-local CarryableContainer = CraftingFramework.CarryableContainer
 local RawClay = require("mer.ashfall.clay.RawClay")
-local ShapingMenu = require("mer.ashfall.clay.ShapingMenu")
+local Ingredients = require("mer.ashfall.clay.Ingredients")
 local Temper = require("mer.ashfall.clay.Temper")
+local MortarAndPestle = require("mer.ashfall.clay.MortarAndPestle")
+local ShapingMenu = require("mer.ashfall.clay.ShapingMenu")
 local Decals = require("mer.ashfall.clay.Visuals.PotteryDecals")
 local DampVisuals = require("mer.ashfall.clay.Dampness.DampVisuals")
+local ClayWorking = require("mer.ashfall.clay.ClayWorking")
 ---@class Ashfall.PotteryWheel: ItemInstance
 ---@field data Ashfall.SpinningWheelData
 ---@field registeredSpinningWheels table<string, boolean>
 local PotteryWheel = {
     registeredSpinningWheels = {},
     ATTACH_NODE_NAME = "WHEEL_ATTACH",
-    CLAY_BASE_MESH = "ashfall\\clay\\clay_base.nif",
-    CLAY_BASE_2_MESH = "ashfall\\clay\\clay_base_2.nif",
     SPIN_DURATION = 10
 }
 
 ---@class Ashfall.SpinningWheelData
----@field clayAmount number Amount of clay on the spinning wheel
----@field itemBeingProcessed string|nil The item id of the item being processed, if any
----@field isClayTempered boolean|nil Whether the clay on the wheel is tempered
+---@field clayAmount number? Legacy clay to return on activation.
+---@field isClayTempered boolean? Temper of the legacy clay.
+---@field itemBeingProcessed string? Legacy interrupted shape.
 
 local function saveBlocker()
     return false
@@ -55,63 +55,21 @@ function PotteryWheel:new(reference)
     setmetatable(potteryWheel, self)
     self.__index = self
 
-    CraftingFramework.Indicator.register{
-        objectId = reference.baseObject.id,
-    }
-
     return potteryWheel --[[@as Ashfall.PotteryWheel]]
 end
 
---Get the amount of clay on the spinning wheel
----@return number
-function PotteryWheel:getClayAmount()
-    return self.data.clayAmount or 0
-end
-
---Set the amount of clay on the spinning wheel
----@param amount number
-function PotteryWheel:setClayAmount(amount)
-    self.data.clayAmount = amount
-end
-
-function PotteryWheel:addClay(amount)
-    local currentAmount = self:getClayAmount()
-    self:setClayAmount(currentAmount + amount)
-    self:updateVisuals()
-end
-
----Get the item being processed on the spinning wheel
----@return string|nil The item id of the item being processed, if any
-function PotteryWheel:getItemBeingProcessed()
-    return self.data.itemBeingProcessed
-end
-
----Add clay from the player's inventory to the spinning wheel
-function PotteryWheel:addClayFromPlayer()
-    logger:debug("Adding clay from player to spinning wheel: %s", self.reference.id)
-    local temperedFilter = nil
-    if self:getClayAmount() > 0 then
-        temperedFilter = self.data.isClayTempered == true
+---Return clay stored by older versions of the wheel.
+function PotteryWheel:returnLegacyClay()
+    if not tes3.player then return end
+    local count = self.data.clayAmount or 0
+    if count == 0 and self.data.itemBeingProcessed then
+        local recipe = PotteryRecipe.getRecipeByRawItemId(self.data.itemBeingProcessed)
+        count = recipe and recipe.clayAmount or 0
     end
-    RawClay.openSelectMenu(function(e)
-        if not e.item then return end
-        local tempered = Temper.isTempered{
-            item = e.item,
-            itemData = e.itemData,
-        }
-        self.data.isClayTempered = tempered
-        self:addClay(1)
-        CarryableContainer.removeItem{
-            reference = tes3.player,
-            item = e.item,
-            itemData = e.itemData,
-            count = 1,
-            playSound = false,
-        }
-        logger:debug("Added clay to spinning wheel. Current clay amount: %d", self:getClayAmount())
-    end, {
-        tempered = temperedFilter
-    })
+    self.data.itemBeingProcessed = nil
+    local returned = RawClay.returnClay(count, self.data.isClayTempered == true)
+    self.data.clayAmount = returned < count and count - returned or nil
+    if not self.data.clayAmount then self.data.isClayTempered = nil end
 end
 
 ---@return niNode?
@@ -120,82 +78,104 @@ function PotteryWheel:getAttachNode()
         and self.reference.sceneNode:getObjectByName(PotteryWheel.ATTACH_NODE_NAME)
 end
 
-function PotteryWheel:updateVisuals()
-    logger:debug("Updating spinning wheel visuals for: %s", self.reference.id)
+local NormalsHack = require("mer.ashfall.clay.Util.NormalsHack")
 
-    local visualsChanged = false
-    local attachNode = self:getAttachNode()
-    if not attachNode then
-        logger:error("Spinning wheel attach node not found: %s", self.reference.id)
-        return
-    end
-
-    local attachedClay = attachNode:getObjectByName("Ashfall_ClayMesh")
-    local hasClay = self:getClayAmount() > 0
-    if hasClay then
-
-            logger:debug("Adding clay mesh to spinning wheel: %s", self.reference.id)
-
-            local attachClayId = self:getClayAmount() > 1 and PotteryWheel.CLAY_BASE_2_MESH or PotteryWheel.CLAY_BASE_MESH
-            local clayMesh = tes3.loadMesh(attachClayId):clone()
-            clayMesh.name = "Ashfall_ClayMesh"
-            attachNode:detachAllChildren()
-            attachNode:attachChild(clayMesh)
-
-            -- Apply dampness visuals to clay mesh (always wet-looking)
-            DampVisuals.update(clayMesh, 1.0)
-
-            visualsChanged = true
-
-        -- Apply or remove temper decal based on current temper state
-        local decals = Decals.get("temper") --[[@as Ashfall.Clay.PotteryDecals]]
-        if self.data.isClayTempered then
-            logger:debug("Applying temper decal to clay mesh on spinning wheel: %s", self.reference.id)
-            decals:applyDecal(attachNode)
-            visualsChanged = true
-        else
-            logger:debug("Removing temper decal from clay mesh on spinning wheel: %s", self.reference.id)
-            decals:removeDecal(attachNode)
-            visualsChanged = true
-        end
-    else
-        if attachedClay then
-            logger:debug("Removing clay mesh from spinning wheel: %s", self.reference.id)
-            attachNode:detachChild(attachedClay)
-            visualsChanged = true
-        else
-            logger:debug("Spinning wheel has no clay mesh to remove: %s", self.reference.id)
+-- A wheel mesh can have several forming stages, each with its own morph.
+-- Keep the loaded lump's original normals and only update visible morphs.
+function PotteryWheel.prepareNormals(mesh)
+    local stages = {}
+    for shape in table.traverse{ mesh } do
+        if shape:isInstanceOfType(tes3.niType.NiTriShape) then
+            local controller = shape.controller
+            while controller do
+                if controller.active and controller:isInstanceOfType(tes3.niType.NiGeomMorpherController) then
+                    local update = NormalsHack.prepare(shape.data, shape.name == "Forming Clay")
+                    stages[#stages + 1] = { shape = shape, update = update }
+                    break
+                end
+                controller = controller.nextController
+            end
         end
     end
-
-    if visualsChanged then
-        self.reference.sceneNode:update()
-        self.reference.sceneNode:updateEffects()
+    assert(#stages > 0, "Missing wheel animation geometry")
+    return function()
+        for _, stage in ipairs(stages) do
+            if not stage.shape.appCulled then
+                stage.update()
+                stage.shape.data:markAsChanged()
+            end
+        end
     end
 end
 
----Swap out the static clay mesh with the recipe's animation mesh
-function PotteryWheel:attachAnimNode(recipe)
+-- Each preview owns its geometry. Pause before attachment so no time elapses
+-- while the menu is open and a previous spin cannot supply the starting pose.
+local function createPreview(recipe)
+    local path = recipe.animationMesh
+    if recipe.craftingMethod == "hand" then
+        path = recipe.clayAmount > 1 and "ashfall\\clay\\clay_base_2.nif" or "ashfall\\clay\\clay_base.nif"
+    end
+    assert(type(path) == "string" and path ~= "", "Missing pottery preview path")
+    local mesh = assert(tes3.loadMesh(path, false), "Missing pottery preview mesh")
+    local controllers = {}
+    local fixNormals
+    if recipe.craftingMethod == "wheel" then
+        fixNormals = PotteryWheel.prepareNormals(mesh)
+        fixNormals()
+    end
+    for node in table.traverse{ mesh } do
+        local controller = node.controller
+        while controller do
+            if controller.active then
+                controllers[#controllers + 1] = controller
+                controller.active = false
+            end
+            controller = controller.nextController
+        end
+    end
+    mesh.name = "Ashfall_ClayMesh"
+    DampVisuals.update(mesh, 1.0)
+    return { mesh = mesh, id = recipe.id, controllers = controllers, fixNormals = fixNormals, tempered = false }
+end
+
+---@param recipe? Ashfall.PotteryRecipe
+---@param tempered? boolean
+function PotteryWheel:setPreviewClay(recipe, tempered)
     local attachNode = self:getAttachNode()
-    if attachNode then
-        logger:debug("Attaching clay animation mesh to spinning wheel: %s", self.reference.id)
-        local animMesh = tes3.loadMesh(recipe.animationMesh):clone()
-        animMesh.name = "Ashfall_ClayAnimMesh"
-        attachNode:attachChild(animMesh)
-        attachNode:update()
-        attachNode:updateEffects()
-        if self.data.isClayTempered then
-            local decals = Decals.get("temper") --[[@as Ashfall.Clay.PotteryDecals]]
-            if self.data.isClayTempered then
-                decals:applyDecal(attachNode)
+    if not attachNode then return false end
+    local previous = attachNode:getObjectByName("Ashfall_ClayMesh")
+    local preview = self.preview
+    if not recipe or not preview or preview.id ~= recipe.id or preview.mesh ~= previous then
+        if previous then attachNode:detachChild(previous) end
+        self.preview = nil
+        if recipe then
+            local ok, result = pcall(createPreview, recipe)
+            if ok then
+                preview = result
+                self.preview = preview
+                attachNode:attachChild(preview.mesh)
             else
-                decals:removeDecal(attachNode)
+                logger:error("Cannot preview %s: %s", recipe.id, result)
             end
         end
-
-        -- Apply dampness visuals to animation mesh (always wet-looking)
-        DampVisuals.update(animMesh, 1.0)
     end
+    if self.preview and preview.tempered ~= tempered then
+        local decal = Decals.get("temper")
+        if tempered then decal:applyDecal(preview.mesh) else decal:removeDecal(preview.mesh) end
+        preview.tempered = tempered
+    end
+    attachNode:update()
+    attachNode:updateEffects()
+    return self.preview ~= nil
+end
+
+function PotteryWheel:attachAnimNode(recipe, tempered)
+    assert(self:setPreviewClay(recipe, tempered), "Missing wheel preview")
+    local preview = self.preview
+    self.preview = nil
+    preview.mesh.name = "Ashfall_ClayAnimMesh"
+    for _, controller in ipairs(preview.controllers) do controller.active = true end
+    return preview.fixNormals
 end
 
 function PotteryWheel:spin()
@@ -236,103 +216,148 @@ function PotteryWheel:getAttachNodeGlobalPosition()
     return self.reference.position:copy()
 end
 
-local NormalsHack = require("mer.ashfall.clay.Util.NormalsHack")
+local function takeShapingMaterials(count, tempered, applyTemper)
+    if applyTemper and not MortarAndPestle.playerHasMortarAndPestle() then
+        tes3.messageBox("You need a mortar and pestle to add temper.")
+        return false
+    end
+    local taken, clay = RawClay.takePlayerClay(count, tempered)
+    if not taken then
+        tes3.messageBox("You no longer have enough matching clay.")
+        return false
+    end
+    local shards
+    if applyTemper then
+        taken, shards = Temper.consume(count)
+        if not taken then
+            Ingredients.refund(clay)
+            tes3.messageBox("You no longer have enough broken pottery to add temper.")
+            return false
+        end
+    end
+    return function()
+        Ingredients.refund(shards)
+        Ingredients.refund(clay)
+    end
+end
 
----@param recipe Ashfall.PotteryRecipe
-function PotteryWheel:startSpinning(recipe)
-    -- Validate the animation before locking controls or blocking saves.
-    local clayAmount = self:getClayAmount()
-    self:setClayAmount(0)
-    self:updateVisuals()
-    local ok, data = pcall(function()
-        self:attachAnimNode(recipe)
-        local animMesh = self:getAttachNode():getObjectByName("Ashfall_ClayAnimMesh")
-        local meshData = assert(animMesh.children[1].data, "Missing wheel animation geometry")
-        self:spin()
-        return meshData
+---Block saving until an inventory-backed shape is finished or refunded.
+function PotteryWheel:trackShape(refund, applyTemper, cleanup)
+    local active = true
+    local finish, invalidated, loaded
+    finish = function(success, changedSave)
+        if not active then return end
+        active = false
+        event.unregister("objectInvalidated", invalidated)
+        event.unregister("loaded", loaded)
+        unblockSave()
+        cleanup(changedSave)
+        if changedSave then return end
+        if not success then
+            refund()
+        elseif applyTemper then
+            common.skills.pottery:exercise(2)
+        end
+    end
+    invalidated = function(e)
+        if e.object == self.reference then finish(false, false) end
+    end
+    loaded = function() finish(false, true) end
+    self:setAnimatingState(true)
+    blockSave()
+    event.register("objectInvalidated", invalidated)
+    event.register("loaded", loaded)
+    return finish, function() return active end
+end
+
+function PotteryWheel:createShapedPottery(recipe, tempered)
+    local ok, result = pcall(function()
+        return UnfiredPottery.createPotteryRef{
+            objectId = recipe.id,
+            cell = self.reference.cell,
+            position = self:getAttachNodeGlobalPosition(),
+            orientation = self.reference.orientation,
+            tempered = tempered,
+        }
     end)
     if not ok then
-        logger:error("Cannot start pottery wheel: %s", data)
-        self:setClayAmount(clayAmount)
-        self:updateVisuals()
+        logger:error("Could not finish shaping %s: %s", recipe.id, result)
+        return nil
+    end
+    return result
+end
+
+function PotteryWheel:startSpinning(recipe, tempered, applyTemper)
+    if self:isAnimating() or recipe.craftingMethod ~= "wheel" or not recipe:canCraft() then
+        if self.preview then self:setPreviewClay() end
+        return
+    end
+    local ok, fixNormals = pcall(self.attachAnimNode, self, recipe, tempered or applyTemper)
+    if not ok then
+        logger:error("Cannot start pottery wheel: %s", fixNormals)
+        self:removeAnimNode()
+        return
+    end
+    local refund = takeShapingMaterials(recipe.clayAmount, tempered, applyTemper)
+    if not refund then
+        self:removeAnimNode()
         return
     end
 
-    self.data.itemBeingProcessed = recipe.id
-    self:setAnimatingState(true)
+    local completionTimer
+    local handle = tes3.makeSafeObjectHandle(self.reference)
+    local finish = self:trackShape(refund, applyTemper, function(changedSave)
+        event.unregister("simulate", fixNormals)
+        if changedSave then return end
+        if completionTimer then completionTimer:cancel() end
+        if handle:valid() then
+            self:setAnimatingState(false)
+            self:removeAnimNode()
+        end
+        if tes3.mobilePlayer then common.helper.enableControls() end
+    end)
     common.helper.disableControls()
     tes3.mobilePlayer.mouseLookDisabled = false
-    blockSave()
-
-    local function fixNormals()
-        NormalsHack.fixNormals(data)
+    local spun, failure = pcall(self.spin, self)
+    if not spun then
+        logger:error("Could not start shaping %s: %s", recipe.id, failure)
+        finish(false, false)
+        return
     end
-    local completionTimer
-    local cleanup
-    local function onInvalidated(e)
-        if e.object == self.reference then
-            cleanup()
-        end
-    end
-    local function onLoaded()
-        -- MWSE has already discarded the timer and replaced the player.
-        completionTimer = nil
-        cleanup(true)
-    end
-    cleanup = function(loaded)
-        unblockSave()
-        event.unregister("simulate", fixNormals)
-        event.unregister("objectInvalidated", onInvalidated)
-        event.unregister("loaded", onLoaded)
-        if completionTimer then
-            completionTimer:cancel()
-            completionTimer = nil
-        end
-        if not loaded and tes3.mobilePlayer then
-            common.helper.enableControls()
-        end
-    end
-
     event.register("simulate", fixNormals)
-    event.register("objectInvalidated", onInvalidated)
-    event.register("loaded", onLoaded)
-
     completionTimer = timer.start{
         type = timer.real,
         duration = PotteryWheel.SPIN_DURATION,
         callback = function()
             completionTimer = nil
-            cleanup()
-            logger:debug("Spinning wheel processing complete: %s", self.reference.id)
-            self:setAnimatingState(false)
-            self:replaceAnimMeshWithItem()
-            common.skills.pottery:exercise(recipe.difficulty)
-        end
+            local pottery = self:createShapedPottery(recipe, tempered or applyTemper)
+            finish(not not pottery, false)
+            if pottery then common.skills.pottery:exercise(recipe.difficulty) end
+        end,
     }
 end
 
----Places the pottery item in at the global position of the anim mesh and removes the anim mesh from the wheel
-function PotteryWheel:replaceAnimMeshWithItem()
-    local itemBeingProcessed = self:getItemBeingProcessed()
-    if not itemBeingProcessed then
-        logger:error("No item being processed on spinning wheel: %s", self.reference.id)
+function PotteryWheel:startHandShaping(recipe, tempered, applyTemper)
+    local canStart = not self:isAnimating() and recipe.craftingMethod == "hand" and recipe:canCraft()
+    local refund = canStart and takeShapingMaterials(recipe.clayAmount, tempered, applyTemper)
+    if not refund then
+        if self.preview then self:setPreviewClay() end
         return
     end
-    local position = self:getAttachNodeGlobalPosition()
-
-    UnfiredPottery.createPotteryRef{
-        objectId = itemBeingProcessed,
-        cell = self.reference.cell,
-        position = position,
-        orientation = self.reference.orientation,
-        tempered = self.data.isClayTempered == true,
-    }
-
-    self.data.itemBeingProcessed = nil
-    self.data.isClayTempered = nil
-
-    self:removeAnimNode()
-    self:updateVisuals()
+    local handle = tes3.makeSafeObjectHandle(self.reference)
+    local finish, isActive = self:trackShape(refund, applyTemper, function(changedSave)
+        if changedSave or not handle:valid() then return end
+        self:setAnimatingState(false)
+        if self.preview then self:setPreviewClay() end
+    end)
+    local ok, started = pcall(ClayWorking.shapeByHand, self.reference, recipe, function()
+        if not isActive() then return end
+        local pottery = recipe:canCraft() and self:createShapedPottery(recipe, tempered or applyTemper)
+        finish(not not pottery, false)
+        return pottery
+    end)
+    if not ok then logger:error("Could not start shaping %s: %s", recipe.id, started) end
+    if not ok or not started then finish(false, false) end
 end
 
 function PotteryWheel:setAnimatingState(isAnimating)
@@ -345,261 +370,66 @@ end
 
 ---Open the clay molding menu for this spinning wheel
 function PotteryWheel:openMoldingMenu()
+    self:returnLegacyClay()
+    local handle = tes3.makeSafeObjectHandle(self.reference)
+    local recipes = PotteryRecipe.getAllRecipesByMethod("wheel")
+    for _, recipe in ipairs(PotteryRecipe.getAllRecipesByMethod("hand")) do
+        table.insert(recipes, recipe)
+    end
     ShapingMenu:new{
         title = "Pottery Wheel",
+        wheel = self,
         clayId = RawClay.rawClayId,
-        isTempered = self.data.isClayTempered,
-        clayAmount = self:getClayAmount(),
-        recipes = PotteryRecipe.getAllRecipesByMethod("wheel"),
+        recipes = recipes,
         okayCallback = function(results)
             timer.delayOneFrame(function()
+                if not handle:valid() then return end
                 local recipe = PotteryRecipe.getRecipeByRawItemId(results.selectedShapeId)
                 if not recipe then
+                    self:setPreviewClay()
                     logger:error("No recipe found for selected shape id: %s", results.selectedShapeId)
                     return
                 end
-                if self:getClayAmount() ~= recipe.clayAmount then return end
-                self:startSpinning(recipe)
+                if recipe.craftingMethod == "hand" then
+                    self:startHandShaping(recipe, results.tempered, results.applyTemper)
+                else
+                    self:startSpinning(recipe, results.tempered, results.applyTemper)
+                end
             end)
         end,
-        hasTemper = self.data.isClayTempered,
     }:show()
 
 end
 
-function PotteryWheel:takeClay()
-    local clayAmount = self:getClayAmount()
-    self:setClayAmount(0)
-    tes3.addItem{
-        reference = tes3.player,
-        item = RawClay.rawClayId,
-        count = clayAmount,
-        playSound = true,
-    }
-    for _ = 1, self.data.isClayTempered and clayAmount or 0 do
-        local itemData = tes3.addItemData{
-            to = tes3.player,
-            item = RawClay.rawClayId,
-        }
-        if itemData then
-            local tempered = Temper:new{
-                item = tes3.getObject(RawClay.rawClayId),
-                itemData = itemData,
-            }
-            if tempered then
-                tempered:addTemper()
-                logger:debug("Added temper to clay taken from spinning wheel")
-            end
-        else
-            logger:error("Failed to add temper to clay taken from spinning wheel")
-        end
-    end
-
-    self.data.isClayTempered = nil
-    self:updateVisuals()
-    logger:debug("Removed clay from spinning wheel")
-end
-
-
 ReferenceManager:new{
-    requirements = function(self, reference)
-        return PotteryWheel.isSpinningWheel(reference)
-    end,
-    onActivated = function(self, reference)
-        local potteryWheel = PotteryWheel:new(reference)
-        if not potteryWheel then return end
-        potteryWheel:updateVisuals()
-        local itemBeingProcessed = potteryWheel:getItemBeingProcessed()
-        if itemBeingProcessed then
-            --On load, we attach the itemBeingProcessed mesh instead of the animation
-            local item = tes3.getObject(itemBeingProcessed)
-            local attachNode = potteryWheel:getAttachNode()
-            if attachNode then
-                logger:debug("Re-attaching processing mesh on load for: %s", reference.id)
-                local mesh = tes3.loadMesh(item.mesh):clone()
-                mesh.name = "Ashfall_ClayAnimMesh"
-                attachNode:attachChild(mesh)
-                attachNode:update()
-                attachNode:updateEffects()
-            end
-        end
+    requirements = function(_, reference) return PotteryWheel.isSpinningWheel(reference) end,
+    onActivated = function(_, reference)
+        local wheel = PotteryWheel:new(reference)
+        if not wheel or wheel:isAnimating() then return end
+        wheel:returnLegacyClay()
+        wheel:setPreviewClay()
         tes3.playAnimation{
             reference = reference,
             group = tes3.animationGroup.idle,
-            startFlag = tes3.animationStartFlag.immediate
+            startFlag = tes3.animationStartFlag.immediate,
         }
-        logger:debug("Spinning wheel referenceactivated: %s", reference.id)
     end,
 }
-
----@param isTempered boolean|nil Whether the clay being added is tempered. If provided, must match the temper state of the clay already on the whee
-function PotteryWheel:canAddClay(isTempered)
-    local temperMatches = (isTempered == nil)
-        or (self.data.isClayTempered == nil)
-        or isTempered == (self.data.isClayTempered == true)
-
-    return self:getClayAmount() < 2
-        and self:getItemBeingProcessed() == nil
-        and temperMatches
-end
-
 
 ---@type craftingFrameworkMenuButtonData[]
 PotteryWheel.buttons = {
     {
         text = "Shape",
         showRequirements = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then
-                logger:error("Failed to create spinning wheel instance for reference: %s", e.reference.id)
-                return false
-            end
-            return potteryWheel:getItemBeingProcessed() == nil
-                and potteryWheel:getClayAmount() > 0
+            local wheel = PotteryWheel:new(e.reference)
+            return wheel and not wheel:isAnimating()
         end,
         callback = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return end
-            potteryWheel:openMoldingMenu()
-        end
-    },
-    {
-        text = "Add Clay",
-        showRequirements = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return false end
-            local clayInInventory = RawClay.getPlayerClayInInventory()
-            return clayInInventory > 0
-                and potteryWheel:canAddClay()
+            local wheel = PotteryWheel:new(e.reference)
+            if wheel and not wheel:isAnimating() then wheel:openMoldingMenu() end
         end,
-        enableRequirements = function(e)
-            local clayInInventory = RawClay.getPlayerClayInInventory()
-            return clayInInventory > 0
-        end,
-        tooltipDisabled = function()
-            return { text = "You have no raw clay in your inventory." }
-        end,
-        callback = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return end
-            potteryWheel:addClayFromPlayer()
-        end
-    },
-    {
-        text = "Add Temper",
-        showRequirements = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return false end
-            return potteryWheel:getClayAmount() > 0
-                and not potteryWheel.data.isClayTempered
-                and potteryWheel:getItemBeingProcessed() == nil
-        end,
-        enableRequirements = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return false end
-            local clayAmount = potteryWheel:getClayAmount()
-            local hasTemper = Temper.getPlayerTemperCount() >= clayAmount
-            local hasMortarAndPestle = require("mer.ashfall.clay.MortarAndPestle").playerHasMortarAndPestle()
-            return hasTemper and hasMortarAndPestle
-        end,
-        tooltip = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return nil end
-            local clayAmount = potteryWheel:getClayAmount()
-            return {
-                header = "Requirements:",
-                text = string.format("- %dx Broken Pottery\n- Mortar and Pestle", clayAmount),
-            }
-        end,
-        tooltipDisabled = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return nil end
-            local clayAmount = potteryWheel:getClayAmount()
-            return {
-                header = "Requirements:",
-                text = string.format("- %dx Broken Pottery\n- Mortar and Pestle", clayAmount),
-            }
-        end,
-        callback = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return end
-
-            local clayAmount = potteryWheel:getClayAmount()
-            CarryableContainer.removeItem{
-                reference = tes3.player,
-                item = Temper.temperId,
-                count = clayAmount,
-                playSound = false,
-            }
-            tes3.playSound{
-                reference = e.reference,
-                sound = "corpDRAG"
-            }
-
-            timer.start{
-                type = timer.real,
-                duration = 1.5,
-                callback = function()
-                    potteryWheel.data.isClayTempered = true
-                    potteryWheel:updateVisuals()
-                    tes3.playSound{
-                        reference = e.reference,
-                        sound = "corpDRAG"
-                    }
-                    logger:debug("Added temper to clay on pottery wheel: %s", e.reference.id)
-                end
-            }
-            common.helper.fadeTimeOut(0.2, 3, function() end)
-        end
-    },
-    {
-        text = "Remove Clay",
-        showRequirements = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return false end
-            return potteryWheel:getClayAmount() > 0
-                and potteryWheel:getItemBeingProcessed() == nil
-        end,
-        callback = function(e)
-            local potteryWheel = PotteryWheel:new(e.reference)
-            if not potteryWheel then return end
-            potteryWheel:takeClay()
-        end
     },
 }
-
-
-function PotteryWheel.registerIndicator(spinningWheelId)
-    CraftingFramework.Indicator.register{
-        objectId = spinningWheelId,
-        additionalUI = function(indicator, parentElement)
-            --Show clay amount and processed item
-            local potteryWheel = PotteryWheel:new(indicator.reference)
-            if not potteryWheel then return end
-            local itemBeingProcessed = potteryWheel:getItemBeingProcessed()
-            local clayAmount = potteryWheel:getClayAmount()
-            local isAnimating = potteryWheel:isAnimating()
-
-            if not isAnimating then
-                local text
-                local node = indicator.nodeLookingAt
-                logger:trace("PotteryWheel indicator node: %s", node and node.name or "nil")
-                if itemBeingProcessed then
-                    local item = tes3.getObject(itemBeingProcessed)
-                    text = item.name
-                elseif clayAmount > 0 then
-                    text = potteryWheel.data.isClayTempered and "Tempered Clay" or "Raw Clay"
-                    if clayAmount > 1 then
-                        text = string.format("%s x%d", text, clayAmount)
-                    end
-                end
-                if text then
-                    parentElement:createLabel{ text = text }
-                end
-            end
-        end
-    }
-end
 
 ---Check if a reference is a registered spinning wheel
 ---@param reference tes3reference
@@ -612,44 +442,9 @@ end
 ---@param id string
 function PotteryWheel.registerSpinningWheel(id)
     PotteryWheel.registeredSpinningWheels[id:lower()] = true
-    PotteryWheel.registerIndicator(id)
+    CraftingFramework.Indicator.register{ objectId = id }
     logger:info("Registered spinning wheel: %s", id)
 end
 
-
-function PotteryWheel.getOnDropConfig()
-    return {
-        dropText = function()
-            return "Add Clay"
-        end,
-        canDrop = function(reference, item, itemData)
-            if item.id:lower() ~= RawClay.rawClayId then
-                return false
-            end
-            local isTempered = Temper.isTempered{
-                item = item,
-                itemData = itemData,
-            }
-            local potteryWheel = PotteryWheel:new(reference)
-            if not potteryWheel then return false end
-            return potteryWheel:canAddClay(isTempered == true)
-        end,
-        onDrop = function(wheelRef, clayRef)
-            local potteryWheel = PotteryWheel:new(wheelRef)
-            if not potteryWheel then return end
-
-            potteryWheel.data.isClayTempered = Temper.isTempered{ reference = clayRef}
-            potteryWheel:addClay(1)
-
-            local stackCount = common.helper.getStackCount(clayRef)
-            if stackCount == 1 then
-                clayRef:delete()
-            else
-                clayRef.attachments.variables.count = clayRef.attachments.variables.count - 1
-                common.helper.pickUp(clayRef)
-            end
-        end
-    }
-end
 
 return PotteryWheel

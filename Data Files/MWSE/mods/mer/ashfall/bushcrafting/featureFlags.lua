@@ -3,7 +3,6 @@ local FeatureFlags = {}
 
 local flags = mwse.loadConfig("ashfall-bushcrafting-experimental", {
     brickWall = false,
-    cookingPot = false,
 })
 
 ---@param id string

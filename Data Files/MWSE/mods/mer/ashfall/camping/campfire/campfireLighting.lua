@@ -10,6 +10,12 @@ local skillConfigs = require("mer.ashfall.config.skillConfigs")
 local logger = common.createLogger("campfireLighting")
 local ReferenceController = require("mer.ashfall.referenceController")
 local Bellows = require("mer.ashfall.camping.Bellows")
+local fuelConfig = require("mer.ashfall.config.fuelConsumers")
+
+local function playsFireSound(ref)
+    local consumer = fuelConfig.byId[ref.baseObject.id:lower()]
+    return not (consumer and consumer.silent)
+end
 
 local function initialiseCampfireSoundAndFlame()
     local function doUpdate(campfire)
@@ -27,6 +33,8 @@ local function initialiseCampfireSoundAndFlame()
             sound = "ashfall_boil",
             reference = campfire
         }
+
+        if not playsFireSound(campfire) then return end
 
         --Add a frame after they have been removed
         timer.delayOneFrame(function()
@@ -90,7 +98,11 @@ event.register("loaded", loaded, { priority = -100 })
 -- Extinguish the campfire
 local function extinguish(e)
     local campfire = e.fuelConsumer
-    local playSound = e.playSound ~= false
+    local playSound = e.playSound ~= false and playsFireSound(campfire)
+    if campfire.data.isLit then
+        campfire.data.ashfallExtinguishedAt = tes3.getSimulationTimestamp()
+    end
+    campfire.data.ashfallCooldown = nil
 
     tes3.removeSound{ reference = campfire, sound = "Fire" }
 
@@ -114,7 +126,7 @@ local function extinguish(e)
     campfire.data.isLit = false
     campfire.data.burned = true
     campfire.data.hasColdFlame = nil
-    if campfire.data.fuelLevel then
+    if campfire.data.fuelLevel and not e.keepFuel then
         --Reduce fuel level by 0.5, min of 0
         campfire.data.fuelLevel = math.max(0, campfire.data.fuelLevel - 0.5)
     end
@@ -135,22 +147,23 @@ local function lightFire(e)
     local fuelConsumer = e.fuelConsumer
     local lighterData = e.lighterData
 
-    if fuelConsumer.data.kilnOpen then
-        tes3.messageBox("Close the kiln before lighting it.")
-        return
+    logger:debug("Lighting Fire %s", fuelConsumer.object.id)
+    local playSound = playsFireSound(fuelConsumer)
+    if playSound then
+        tes3.playSound{ reference = tes3.player, sound = "ashfall_light_fire" }
     end
 
-
-    logger:debug("Lighting Fire %s", fuelConsumer.object.id)
-    tes3.playSound{ reference = tes3.player, sound = "ashfall_light_fire"  }
-
+    fuelConsumer.data.ashfallExtinguishedAt = nil
+    fuelConsumer.data.ashfallCooldown = nil
     fuelConsumer.data.isLit = true
     --Only for campfires
     if ReferenceController.controllers.campfire:isReference(e.fuelConsumer) then
         fuelConsumer.data.burned = true
         fuelConsumer.data.fuelLevel = math.max(0, fuelConsumer.data.fuelLevel - 0.5)
         reduceLightTime(lighterData)
-        tes3.playSound{ sound = "Fire", reference = fuelConsumer, loop = true }
+        if playSound then
+            tes3.playSound{ sound = "Fire", reference = fuelConsumer, loop = true }
+        end
         common.skills.survival:exercise(skillConfigs.survival.lightFire.skillGain)
     end
     event.trigger("Ashfall:UpdateAttachNodes", { reference = fuelConsumer})

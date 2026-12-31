@@ -5,6 +5,21 @@ local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 ---@class Ashfall.PotteryTooltips
 local PotteryTooltips = {}
 
+function PotteryTooltips.formatTime(hours)
+    local minutes = math.ceil(hours * 60 - 1e-6)
+    if minutes < 60 then return string.format("%d min", minutes) end
+    if minutes % 60 == 0 then return string.format("%d h", minutes / 60) end
+    return string.format("%d h %02d min", math.floor(minutes / 60), minutes % 60)
+end
+
+-- The fire reports how long it can hold the heat. Each piece reports its own progress.
+function PotteryTooltips.heatWindow(stage, hours)
+    if hours == math.huge then return "Steady " .. stage:lower() .. " heat" end
+    if hours < 1 / 60 then return stage .. " heat <1 min" end
+    local minutes = math.floor(hours * 60 + 1e-6)
+    return stage .. " heat ~" .. PotteryTooltips.formatTime(minutes / 60)
+end
+
 ---@class Ashfall.PotteryTooltips.TemperatureKind
 ---@field unfired "unfired"
 ---@field fired "fired"
@@ -59,8 +74,18 @@ function PotteryTooltips.getQualityLabel(quality, opts)
     if quality == nil and not includeWhenNil then
         return nil
     end
-    local qualityPercent = (quality or 0.0) * 100
-    return string.format("Quality: %d", qualityPercent)
+    local score = math.floor(math.max(0, math.min(1, quality or 0)) * 100 + 0.5)
+    local grade = "Rough"
+    if score >= 85 then
+        grade = "Masterwork"
+    elseif score >= 65 then
+        grade = "Fine"
+    elseif score >= 40 then
+        grade = "Well-made"
+    elseif score >= 20 then
+        grade = "Sound"
+    end
+    return string.format("Craftsmanship: %s (%d)", grade, score)
 end
 
 function PotteryTooltips.getDecorationLabel(decoration)

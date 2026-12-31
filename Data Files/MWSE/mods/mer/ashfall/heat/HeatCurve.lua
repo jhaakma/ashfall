@@ -1,142 +1,127 @@
-local common = require("mer.ashfall.common.common")
-local logger = common.createLogger("HeatCurve")
 local Bellows = require("mer.ashfall.camping.Bellows")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 local Activator = require("mer.ashfall.activators.Activator")
 local FuelModel = require("mer.ashfall.camping.FuelModel")
-local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 
 ---@class Ashfall.HeatCurve
 local HeatCurve = {}
 
----@class Ashfall.HeatCurve.Snapshot
----@field timestamp number
----@field id string
----@field isLit boolean
----@field fuelLevel number
----@field isInfinite boolean
----@field burnPerHour number
----@field heatBellowsEffect number
+---@class Ashfall.HeatCurve.Snapshot : Ashfall.FuelModel.Snapshot
 ---@field weakEffect number
 ---@field isColdEffect number
 ---@field heatMultiplier number
 
 ---@param heatSource tes3reference
+---@param heatType? string
+---@param timestamp? number
 ---@return Ashfall.HeatCurve.Snapshot
-function HeatCurve.snapshotFuelConsumer(heatSource, heatType)
-    local fuelSnap = FuelModel.snapshot(heatSource)
+function HeatCurve.snapshotFuelConsumer(heatSource, heatType, timestamp)
+    local snap = FuelModel.snapshot(heatSource, timestamp)
+    local isWeak = heatType == "weak" or Activator.registeredActivators.teaWarmer:isActivator(heatSource)
+    local config = Campfire.getCampfire(snap.id)
+    snap.weakEffect = isWeak and 0.1 or 1
+    snap.isColdEffect = heatSource.data.hasColdFlame and -1 or 1
+    snap.heatMultiplier = config and config.heatMultiplier or 1
+    return snap
+end
 
-    local isWeak = Activator.registeredActivators.teaWarmer:isActivator(heatSource)
-    if heatType == "weak" then
-        isWeak = true
+local function fuelAt(snap, hours)
+    local infinite = snap.isInfinite
+    if infinite and snap.bellowsRemaining == nil and snap.id then
+        -- Snapshots from older saves treated every kiln as an infinite fire.
+        local config = Campfire.getCampfire(snap.id)
+        if config and config.finiteFuel then infinite = false end
     end
-    local weakEffect = isWeak and 0.1 or 1.0
-
-    local isColdEffect = (heatSource and heatSource.data and heatSource.data.hasColdFlame) and -1 or 1
-
-    local campfireData = Campfire.getCampfire(heatSource.object.id)
-    local heatMultiplier = campfireData and campfireData.heatMultiplier or 1.0
-
-    local heatBellowsEffect = Bellows.getScaledHeatEffect(heatSource) or 1.0
-
-    return {
-        timestamp = fuelSnap.timestamp,
-        id = fuelSnap.id,
-        isLit = fuelSnap.isLit,
-        fuelLevel = fuelSnap.fuelLevel,
-        isInfinite = fuelSnap.isInfinite,
-        burnPerHour = fuelSnap.burnPerHour,
-        heatBellowsEffect = heatBellowsEffect,
-        weakEffect = weakEffect,
-        isColdEffect = isColdEffect,
-        heatMultiplier = heatMultiplier,
-    }
+    return math.max(infinite and 1 or 0, snap.fuelLevel - FuelModel.burnOverHours(snap, hours))
 end
 
 ---@param snap Ashfall.HeatCurve.Snapshot|nil
 ---@param tHours number
 ---@return number targetHeat
 function HeatCurve.heatAt(snap, tHours)
-    if not snap then
-        return 0
-    end
-
-    if not snap.isLit then
-        return 0
-    end
-
+    if not snap or not snap.isLit then return 0 end
     local t = math.max(tHours or 0, 0)
-
-    local fuel
-    if snap.isInfinite then
-        fuel = math.max(snap.fuelLevel or 0, 1)
-    else
-        local startFuel = snap.fuelLevel or 0
-        local burn = snap.burnPerHour or 0
-        fuel = math.max(0, startFuel - burn * t)
-    end
-
-    if fuel <= 0 then
-        return 0
-    end
-
-    return fuel
-        * (snap.heatBellowsEffect or 1.0)
-        * (snap.weakEffect or 1.0)
+    local remaining = (snap.bellowsRemaining or 0) - t
+    local boost = remaining > 0 and (Bellows.MAX_HEAT_EFFECT - 1) * remaining / snap.bellowsDuration or 0
+    return fuelAt(snap, t) * (1 + boost)
+        * (snap.weakEffect or 1)
         * (snap.isColdEffect or 1)
-        * (snap.heatMultiplier or 1.0)
+        * (snap.heatMultiplier or 1)
 end
 
----@param snap Ashfall.HeatCurve.Snapshot|nil
----@return fun(tHours: number): number
+function HeatCurve.snapshotThermalSource(source, heatType, timestamp)
+    local snap = HeatCurve.snapshotFuelConsumer(source, heatType, timestamp)
+    if not snap.isLit then
+        local oldCooldown = source.data.ashfallCooldown
+        snap.extinguishedAt = source.data.ashfallExtinguishedAt or (oldCooldown and oldCooldown.started)
+    end
+    return snap
+end
+
+function HeatCurve.atDistance(heat, distance, range)
+    return heat * math.max(0, 1 - distance / range)
+end
+
+---Use the earlier fuel state across waits, ending its heat at an explicit extinguish.
+function HeatCurve.makeIntervalHeatFn(previous, current, startTimestamp)
+    if not current then return HeatCurve.makeConstantTargetHeatFn(0) end
+    return function(hours)
+        local time = startTimestamp + hours
+        if current.extinguishedAt and time >= current.extinguishedAt then
+            return 0
+        end
+        if previous then
+            return HeatCurve.heatAt(previous, time - (previous.timestamp or startTimestamp))
+        end
+        return HeatCurve.heatAt(current, 0)
+    end
+end
+
+---At fixed weather the fire can only cool. Find the last time the threshold
+---is still met, including any time after the bellows have worn off.
+---@param snap Ashfall.HeatCurve.Snapshot
+---@param minTemp number
+---@return number hours
+function HeatCurve.hoursAbove(snap, minTemp)
+    if HeatCurve.heatAt(snap, 0) < minTemp then return 0 end
+    local burn = snap.burnPerHour or 0
+    local high = math.max(snap.bellowsRemaining or 0, burn > 0 and snap.fuelLevel / burn or 0)
+    if HeatCurve.heatAt(snap, high) >= minTemp then return math.huge end
+    local low = 0
+    for _ = 1, 24 do
+        local mid = (low + high) / 2
+        if HeatCurve.heatAt(snap, mid) >= minTemp then low = mid else high = mid end
+    end
+    return low
+end
+
 function HeatCurve.makeTargetHeatFn(snap)
     return function(tHours)
         return HeatCurve.heatAt(snap, tHours)
     end
 end
 
----@param targetHeat number
----@return fun(tHours: number): number
 function HeatCurve.makeConstantTargetHeatFn(targetHeat)
-    local heat = targetHeat or 0
-    return function()
-        return heat
-    end
+    return function() return targetHeat or 0 end
 end
 
----Return a new snapshot advanced by an offset in hours (fuel burned down).
----This is used when an unfired pot finishes firing mid-time-gap and is converted
----to a fired pot; the fired pot should continue from the in-gap kiln state.
+---Advance fuel and bellows together when a vessel finishes partway through a wait.
 ---@param snap Ashfall.HeatCurve.Snapshot|nil
 ---@param offsetHours number
 ---@return Ashfall.HeatCurve.Snapshot|nil
 function HeatCurve.advanceSnapshot(snap, offsetHours)
-    if not snap then
-        return nil
-    end
-
+    if not snap then return nil end
     local dt = math.max(offsetHours or 0, 0)
-    local newSnap = table.copy(snap)
-    newSnap.timestamp = (snap.timestamp or 0) + dt
-
-    if not snap.isLit then
-        return newSnap
+    local advanced = table.copy(snap)
+    advanced.timestamp = (snap.timestamp or 0) + dt
+    if snap.isLit then
+        advanced.fuelLevel = fuelAt(snap, dt)
+        advanced.isLit = advanced.fuelLevel > 0
+        if snap.bellowsRemaining then
+            advanced.bellowsRemaining = math.max(0, snap.bellowsRemaining - dt)
+        end
     end
-
-    if snap.isInfinite then
-        newSnap.fuelLevel = math.max(snap.fuelLevel or 0, 1)
-        return newSnap
-    end
-
-    local startFuel = snap.fuelLevel or 0
-    local burn = snap.burnPerHour or 0
-    local fuel = math.max(0, startFuel - burn * dt)
-    newSnap.fuelLevel = fuel
-    if fuel <= 0 then
-        newSnap.isLit = false
-    end
-
-    return newSnap
+    return advanced
 end
 
 return HeatCurve

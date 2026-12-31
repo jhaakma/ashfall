@@ -11,6 +11,7 @@ if CraftingFramework then
             isValidTarget = function(target)
                 local liquidContainer = LiquidContainer.createFromInventory(target.item, target.itemData)
                 return liquidContainer ~= nil
+                    and liquidContainer:isFillLocationValid()
                     and liquidContainer.waterAmount < liquidContainer.capacity
             end,
             canDrop = function(e)

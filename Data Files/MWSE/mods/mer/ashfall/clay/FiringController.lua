@@ -4,6 +4,7 @@ local UnfiredPottery = require("mer.ashfall.clay.UnfiredPottery")
 local FiredPottery = require("mer.ashfall.clay.FiredPottery")
 local PotteryRecipe = require("mer.ashfall.clay.PotteryRecipe")
 local HeatedItem = require("mer.ashfall.clay.HeatedItem")
+local PotteryHeat = require("mer.ashfall.heat.PotteryHeat")
 local StaggeredRefProcessor = require("mer.ashfall.common.StaggeredRefProcessor")
 ---This class manages firing clay by placing it over a fire
 ---@class Ashfall.FiringController
@@ -64,9 +65,19 @@ function FiringController.processItem(e)
     }
 end
 
+---Settle each piece under the current door state before the kiln door changes.
+function FiringController.updateKilnContents(kiln)
+    local Kiln = require("mer.ashfall.clay.Kiln")
+    unfiredPotRefManager:iterateReferences(function(reference)
+        if Kiln.isInsidePotteryChamber(kiln, reference) then
+            FiringController.processItem{ reference = reference, heatSource = kiln, heatType = "strong" }
+        end
+    end)
+end
+
 function FiringController.processActivePottery()
     unfiredPotRefManager:iterateReferences(function(reference)
-        local heatSource, heatType = common.helper.getHeatFromBelow(reference)
+        local heatSource, heatType = PotteryHeat.getContact(reference)
         FiringController.processItem{
             reference = reference,
             heatSource = heatSource,
@@ -76,8 +87,9 @@ function FiringController.processActivePottery()
 
     -- Fired pottery should retain heat and visuals after firing, but still cool down.
     firedPotRefManager:iterateReferences(function(reference)
+        if not reference.sceneNode then return end
         local recipe = PotteryRecipe.getRecipeByFiredItemId(reference.baseObject.id)
-        local heatSource = common.helper.getHeatFromBelow(reference, "strong")
+        local heatSource = PotteryHeat.getContact(reference)
         if recipe and recipe.isBasic then
             FiredPottery.updateHeatSimple(reference, heatSource)
             return
@@ -92,7 +104,7 @@ function FiringController.processActivePottery()
 end
 
 local function processUnfired(reference)
-    local heatSource, heatType = common.helper.getHeatFromBelow(reference)
+    local heatSource, heatType = PotteryHeat.getContact(reference)
     FiringController.processItem{
         reference = reference,
         heatSource = heatSource,
@@ -101,8 +113,9 @@ local function processUnfired(reference)
 end
 
 local function processFired(reference)
+    if not reference.sceneNode then return end
     local recipe = PotteryRecipe.getRecipeByFiredItemId(reference.baseObject.id)
-    local heatSource = common.helper.getHeatFromBelow(reference, "strong")
+    local heatSource = PotteryHeat.getContact(reference)
     if recipe and recipe.isBasic then
         FiredPottery.updateHeatSimple(reference, heatSource)
         return

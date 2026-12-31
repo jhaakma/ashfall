@@ -6,12 +6,7 @@ local common = require ("mer.ashfall.common.common")
 local logger = common.createLogger("fuelConsumerController")
 local ReferenceController = require("mer.ashfall.referenceController")
 
-local Bellows = require("mer.ashfall.camping.Bellows")
-local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 local FuelModel = require("mer.ashfall.camping.FuelModel")
-local FUEL_DECAY_RATE = 1.0
-local FUEL_DECAY_RAIN_MULTIPLIER = 1.4
-local FUEL_DECAY_THUNDER_MULTIPLIER = 1.6
 local FUEL_UPDATE_INTERVAL = 0.001
 
 ReferenceController.registerReferenceController{
@@ -23,53 +18,29 @@ ReferenceController.registerReferenceController{
     end
 }
 
-local function getRainEffect(fuelConsumer)
-    -- Prefer the shared model so other systems can reproduce the same behavior.
-    -- Keep the local constants above for backwards-compatibility/logging if needed.
-    return FuelModel.getRainEffect(fuelConsumer)
-end
-
 local function updateFuelConsumer(fuelConsumer)
-    local timestamp = tes3.getSimulationTimestamp()
-    fuelConsumer.data.lastFuelUpdated = fuelConsumer.data.lastFuelUpdated or timestamp
-    local difference = math.round(timestamp - fuelConsumer.data.lastFuelUpdated, 4)
-
-    if difference < 0 then
-        logger:error("FUELCONSUMER fuelConsumer.data.lastFuelUpdated(%.4f) is ahead of e.timestamp(%.4f).",
-            fuelConsumer.data.lastFuelUpdated, timestamp)
-        --something fucky happened
-        fuelConsumer.data.lastFuelUpdated = timestamp
+    local data = fuelConsumer.data
+    if not data.isLit then
+        data.lastFuelUpdated = nil
         return
     end
-
-    fuelConsumer.data.lastFuelUpdated = timestamp
-    if fuelConsumer.data.isLit then
-        local bellowsEffect = Bellows.getScaledFuelDrainEffect(fuelConsumer)
-        local rainEffect = getRainEffect(fuelConsumer)
-        local campfireData = Campfire.getCampfire(fuelConsumer.object.id)
-        local fuelBurnMultiplier = campfireData and campfireData.fuelBurnMultiplier or 1.0
-        local fuelDifference =  ( difference * FUEL_DECAY_RATE * rainEffect * bellowsEffect * fuelBurnMultiplier )
-        --static campfires never go out
-        local isInfinite = fuelConsumer.data.staticCampfireInitialised
-            or (fuelConsumer.data.dynamicConfig and fuelConsumer.data.dynamicConfig.campfire == "static")
-
-        if not isInfinite then
-            fuelDifference = math.min(fuelDifference, math.max(0, fuelConsumer.data.fuelLevel))
-        end
-        fuelConsumer.data.fuelLevel = fuelConsumer.data.fuelLevel - fuelDifference
-        fuelConsumer.data.charcoalLevel = (fuelConsumer.data.charcoalLevel or 0) + fuelDifference
-
-        if isInfinite then
-            fuelConsumer.data.fuelLevel = math.max(fuelConsumer.data.fuelLevel, 1)
-        end
-
-        if fuelConsumer.data.fuelLevel <= 0 then
-            fuelConsumer.data.fuelLevel = 0
-            local playSound = difference < 0.01
-            event.trigger("Ashfall:fuelConsumer_Extinguish", {fuelConsumer = fuelConsumer, playSound = playSound})
-        end
-    else
-        fuelConsumer.data.lastFuelUpdated = nil
+    local timestamp = tes3.getSimulationTimestamp()
+    local lastUpdate = data.lastFuelUpdated or timestamp
+    data.lastFuelUpdated = timestamp
+    local difference = timestamp - lastUpdate
+    if difference < 0 then
+        logger:error("Fuel timestamp %.4f ahead of game clock %.4f", lastUpdate, timestamp)
+        return
+    end
+    local snapshot = FuelModel.snapshot(fuelConsumer, lastUpdate)
+    local burned = FuelModel.burnOverHours(snapshot, difference)
+    if not snapshot.isInfinite then
+        burned = math.min(burned, math.max(0, data.fuelLevel))
+    end
+    data.charcoalLevel = (data.charcoalLevel or 0) + burned
+    data.fuelLevel = math.max(snapshot.isInfinite and 1 or 0, data.fuelLevel - burned)
+    if data.fuelLevel <= 0 then
+        event.trigger("Ashfall:fuelConsumer_Extinguish", {fuelConsumer = fuelConsumer, playSound = difference < 0.01})
     end
 end
 

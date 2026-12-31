@@ -124,7 +124,8 @@ local function addFoodTooltips(e)
             --Add Food type and Cook state label to Tooltip
             local cookedAmount = e.itemData and e.itemData.data.cookedAmount
             if cookedAmount and e.itemData.data.grillState == nil then
-                cookedLabel = string.format(" (%d%% Cooked)", cookedAmount)
+                cookedLabel = cookedAmount > 0 and cookedAmount < 1 and " (<1% Cooked)"
+                    or string.format(" (%d%% Cooked)", cookedAmount)
             elseif e.itemData and e.itemData.data.grillState == "cooked"  then
                 cookedLabel = " (Cooked)"
             elseif  e.itemData and e.itemData.data.grillState == "burnt" then

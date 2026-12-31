@@ -178,7 +178,7 @@ function WaterFilter.collectWaterCallback(collectWaterParams)
             noResultsText = "You have no containers to fill.",
             filter = function(e)
                 local waterContainer = LiquidContainer.createFromInventory(e.item, e.itemData)
-                if not waterContainer then return false end
+                if not waterContainer or not waterContainer:isFillLocationValid() then return false end
                 local isWater = waterContainer:getLiquidType() == "clean"
                     or waterContainer:getLiquidType() == "dirty"
                 local hasRoom = waterContainer.waterAmount < waterContainer.capacity
@@ -196,7 +196,7 @@ function WaterFilter.collectWaterCallback(collectWaterParams)
                     if not filterRefContainer then return end
 
                     local amount, errorMsg = filterRefContainer:transferLiquid(liquidContainer, filterRefContainer.waterAmount)
-                    if amount then
+                    if amount > 0 then
                         tes3.playSound{ sound = "ashfall_water"}
                         --tes3.messageBox("You collect %d from %s.", amount, e.item.name)
                     elseif errorMsg then

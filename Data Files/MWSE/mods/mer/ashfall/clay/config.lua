@@ -4,92 +4,106 @@ local clayConfig = {}
 local common = require("mer.ashfall.common.common")
 local logger = common.createLogger("clayConfig")
 local Kiln = require("mer.ashfall.clay.Kiln")
+local Brick = require("mer.ashfall.clay.Brick")
+local RawClay = require("mer.ashfall.clay.RawClay")
 local bushcraftingConfig = require("mer.ashfall.bushcrafting.config")
+local OilLampRecords = require("mer.ashfall.clay.OilLampRecords")
+local planterConfig = require("mer.ashfall.items.planter.config")
 
+clayConfig.baking = {
+    quern = "ashfall_quern_01",
+    quernSound = "Stone Door Open 1",
+    quernSpinDuration = 2,
+    outletPositionTolerance = 0.05,
+    outletScaleTolerance = 0.001,
+    grain = "ingred_wickwheat_01",
+    grainPerFlour = 5,
+    flour = "ashfall_flour_01",
+    waterPerLoaf = 25,
+    mixFadeSeconds = 0.65,
+    bread = "ingred_bread_01",
+    dough = "ashfall_dough_01",
+    hoursPerLoaf = 1,
+    oven = {
+        id = "ashfall_oven_01",
+        finiteFuel = true,
+        maxFuel = 8,
+        bakingSurfaceZ = 40,
+        bakingSurfaceTolerance = 0.1,
+        bakingProbeDistance = 100,
+    },
+}
 
----@type CraftingFramework.Recipe.data[]
-clayConfig.firedBrickRecipes = {
-    {
-        name = "Brick Kiln",
-        id = "brick:ashfall_kiln_01",
+local kilnBrickCount = 40
+local function kilnRecipe(id, name, material)
+    return {
+        id = id,
+        name = name,
         craftableId = "ashfall_kiln_01",
-        description = "A simple kiln for firing pottery. Unlike a campfire, it can maintain high temperatures for longer, and pottery is less likely to crack or shatter while being fired.",
-        materials = {
-            { material = "ashfall_brick_fired_01", count = 40 }
-        },
+        description = "A kiln for firing pottery. Builds made from clay or raw bricks harden during firing.",
+        materials = { { material = material, count = kilnBrickCount } },
         category = "Structures",
         soundPath = "ashfall/brick_lo.wav",
         deconstructionSoundPath = "ashfall/brick_lo.wav",
         timeTaken = 1,
-        craftCallback = function(_, e)
-            e.reference.data.fuelLevel = 0
-            event.trigger("Ashfall:registerReference", { reference = e.reference})
-            logger:info("Crafted Brick Kiln: %s", e.reference.id)
-        end,
         noMenu = true,
-        skillRequirements = {
-            {
-                skill = "Bushcrafting",
-                requirement = 20
-            }
-        },
+        skillRequirements = { { skill = "Bushcrafting", requirement = 20 } },
         placeCallback = function(_, e)
-            local kiln = Kiln:new(e.reference)
-            kiln:updateVisuals()
-        end
-    },
-    {
-        name = "Brick Wall",
-        id = "brick:ashfall_wall_01",
-        craftableId = "ashfall_wall_01",
-        description = "A section of wall made from fired bricks",
-        materials = {
-            { material = "ashfall_brick_fired_01", count = 16 }
-        },
-        deconstructionSoundPath = "ashfall/brick_lo.wav",
-        category = "Structures",
-        timeTaken = 0.5,
-        skillRequirements = {
-            {
-                skill = "Bushcrafting",
-                requirement = 10
-            }
-        },
-        customRequirements = {
-            bushcraftingConfig.customRequirements.experimentalBrickWall,
-        }
-    }
-}
-
----@type CraftingFramework.Recipe.data[]
-clayConfig.rawBrickRecipes = {
-    {
-        name = "Brick Kiln",
-        id = "brick:ashfall_kiln_01",
-        craftableId = "ashfall_kiln_01",
-        description = "A simple kiln for firing pottery. Unlike a campfire, it can maintain high temperatures for longer, and pottery is less likely to crack or shatter while being fired. Raw bricks will convert to fired bricks after first use.",
-        materials = {
-            { material = "ashfall_brick_raw_01", count = 40 }
-        },
-        category = "Structures",
-        soundPath = "ashfall/brick_lo.wav",
-        deconstructionSoundPath = "ashfall/brick_lo.wav",
-        timeTaken = 1,
+            local materials = e.reference.data.materialsUsed
+            if materials and materials[RawClay.rawClayId] == kilnBrickCount then
+                -- Recovery uses construction bricks. CF retains the actual clay payment for refunds.
+                e.reference.data.materialsUsed = { [Brick.rawId] = kilnBrickCount }
+            end
+            Kiln:new(e.reference):updateVisuals()
+        end,
         craftCallback = function(_, e)
             e.reference.data.fuelLevel = 0
-            event.trigger("Ashfall:registerReference", { reference = e.reference})
+            event.trigger("Ashfall:registerReference", { reference = e.reference })
             logger:info("Crafted Brick Kiln: %s", e.reference.id)
         end,
-        noMenu = true,
-        skillRequirements = {
-            {
-                skill = "Bushcrafting",
-                requirement = 20
-            }
-        },
+    }
+end
+
+local directKiln = kilnRecipe(Brick.directKilnRecipeId, "Brick Kiln (Raw Clay)", RawClay.rawClayId)
+directKiln.toolRequirements = { { tool = Brick.mouldToolId, allowNearby = true } }
+
+---@type CraftingFramework.Recipe.data[]
+clayConfig.brickRecipes = {
+    {
+        id = "brick:press_raw_brick",
+        name = "Raw Brick",
+        craftableId = Brick.rawId,
+        category = "Materials",
+        materials = { { material = RawClay.rawClayId, count = 1 } },
+        soundPath = "ashfall/brick_lo.wav",
     },
+    {
+        id = "brick:reclaim_raw_clay",
+        name = "Raw Clay from Brick",
+        craftableId = RawClay.rawClayId,
+        category = "Materials",
+        materials = { { material = Brick.rawId, count = 1 } },
+    },
+    directKiln,
+    kilnRecipe("brick:kiln_from_fired_bricks", "Brick Kiln (Fired Bricks)", Brick.firedId),
+    kilnRecipe("brick:ashfall_kiln_01", "Brick Kiln", Brick.rawId),
 }
 
+-- Preserve existing wall instances and their recovery while the wall is deferred.
+clayConfig.legacyBrickWallRecipe = {
+    name = "Brick Wall",
+    id = "brick:ashfall_wall_01",
+    craftableId = "ashfall_wall_01",
+    description = "A section of wall made from fired bricks.",
+    materials = { { material = Brick.firedId, count = 16 } },
+    deconstructionSoundPath = "ashfall/brick_lo.wav",
+    category = "Structures",
+    timeTaken = 0.5,
+    skillRequirements = { { skill = "Bushcrafting", requirement = 10 } },
+}
+
+-- Camera-relative degrees. Negative X shows the top, Y rolls and Z turns.
+-- Omitted angles inherit from tuning.iconOrientation, e.g. { fired = { z = 90 } }.
 ---@type Ashfall.PotteryRecipe.data[]
 clayConfig.potteryRecipes = {
     --cup
@@ -116,28 +130,42 @@ clayConfig.potteryRecipes = {
         difficulty = 15,
         canDecorate = true
     },
-
-
-    -- --plate
-    -- {
-    --     name = "Plate",
-    --     id = "ashfall_rawclay_plate_01",
-    --     firedItemId = "ashfall_clay_plate_01",
-    --     clayAmount = 1,
-    --     animationMesh = "Ashfall\\clay\\plate_anim_01.nif",
-    --     craftingMethod = "wheel",
-    -- },
-    -- --flask
-    -- {
-    --     name = "Flask",
-    --     id = "ashfall_rawclay_flask_01",
-    --     firedItemId = "ashfall_clay_flask_01",
-    --     clayAmount = 1,
-    --     animationMesh = "Ashfall\\clay\\flask_anim_01.nif",
-    --     craftingMethod = "wheel",
-    -- },
+    {
+        name = "Plate",
+        iconOrientation = { x = -40 },
+        id = "ashfall_raw_plate_01",
+        firedItemId = "ashfall_clay_plate_01",
+        brokenId = "ashfall_plate_break_01",
+        clayAmount = 1,
+        animationMesh = "Ashfall\\clay\\plate_anim_01.nif",
+        craftingMethod = "wheel",
+        difficulty = 15,
+        canDecorate = true,
+    },
+    {
+        name = "Flask",
+        id = "ashfall_raw_flask_01",
+        firedItemId = "ashfall_clay_flask_01",
+        brokenId = "ashfall_flask_break_01",
+        clayAmount = 1,
+        animationMesh = "Ashfall\\pot\\flask_anim.nif",
+        craftingMethod = "wheel",
+        difficulty = 15,
+        canDecorate = true,
+    },
 
     --Large
+    {
+        name = "Water Jug",
+        id = "ashfall_raw_jug_01",
+        firedItemId = "ashfall_clay_jug_01",
+        brokenId = "ashfall_jug_break_01",
+        clayAmount = 2,
+        animationMesh = "Ashfall\\pot\\jug_anim.nif",
+        craftingMethod = "wheel",
+        difficulty = 20,
+        canDecorate = true,
+    },
     {
         name = "Cooking Pot",
         id = "ashfall_pot1_raw",
@@ -148,14 +176,73 @@ clayConfig.potteryRecipes = {
         craftingMethod = "wheel",
         difficulty = 20,
         canDecorate = true,
-        featureFlag = "cookingPot",
+    },
+    {
+        name = "Teapot",
+        iconOrientation = { x = -20, z = 4 },
+        id = "ashfall_teapot_raw_01",
+        firedItemId = "ashfall_teapot_clay_01",
+        brokenId = "ashfall_teapot_break_01",
+        rawBrokenId = "ashfall_teapot_rawbreak_01",
+        clayAmount = 2,
+        animationMesh = "ashfall\\clay\\teapot_a.nif",
+        craftingMethod = "wheel",
+        difficulty = 30,
+        canDecorate = true,
+        description = "Set this teapot on a hot grill to brew tea. Holds 100 units.",
+    },
+    {
+        name = "Amphora",
+        iconOrientation = { z = 0 },
+        id = "ashfall_amphora_raw_01",
+        firedItemId = "ashfall_amphora_clay_01",
+        brokenId = "ashfall_amphora_break_01",
+        clayAmount = 3,
+        animationMesh = "ashfall\\clay\\amphora_a.nif",
+        craftingMethod = "wheel",
+        difficulty = 35,
+        canDecorate = true,
+        description = "A large workshop vessel that holds 300 units of water after firing.",
     },
 
 
     --Hand shaped
-
+    {
+        name = "Bowl",
+        id = "ashfall_raw_bowl_01",
+        firedItemId = "ashfall_clay_bowl_01",
+        brokenId = "ashfall_bowl_break_01",
+        clayAmount = 1,
+        craftingMethod = "hand",
+        difficulty = 10,
+        canDecorate = true,
+    },
+    {
+        name = "Plant Pot",
+        id = "ashfall_planter_raw_01",
+        firedItemId = "ashfall_planter_clay_01",
+        brokenId = "ashfall_planter_break_01",
+        maxSteepness = math.rad(planterConfig.maxSteepnessDegrees),
+        clayAmount = 1,
+        craftingMethod = "hand",
+        difficulty = 15,
+        canDecorate = true,
+        description = "Fire this pot, then plant a seed and water it to grow crops.",
+    },
+    {
+        name = "Oil Lamp",
+        id = "ashfall_oillamp_raw_01",
+        firedItemId = OilLampRecords.id,
+        brokenId = "ashfall_oillamp_break_01",
+        clayAmount = 1,
+        craftingMethod = "hand",
+        difficulty = 25,
+        canDecorate = true,
+        description = "Fire this clay lamp, then fuel it with lamp oil or resin for up to eight hours of light.",
+    },
     {
         name = "Brick Mould",
+        iconOrientation = { x = -52, y = 0, z = -46 },
         id = "ashfall_brick_mold_raw",
         firedItemId = "ashfall_brick_mold_fired",
         brokenId = "ashfall_brmold_break",
@@ -187,8 +274,11 @@ clayConfig.kilnDatas = {
         id = "ashfall_kiln_01",
         heatMultiplier = 1.75,
         damageChanceMultiplier = 0.75,
-        fuelBurnMultiplier = 0.75,
-        maxFuel = 16,
+        fuelBurnMultiplier = 0.65,
+        maxFuel = 18,
+        bellowsHours = 14,
+        finiteFuel = true,
+        potteryChamber = { halfWidth = 22, halfDepth = 23, bottom = 41, top = 89 },
     }
 }
 
@@ -211,13 +301,11 @@ clayConfig.potteryDecals = {
         id = "temper",
         texturePath = "textures\\Ashfall\\clay\\temper.dds",
         uvIndex = 0,
-        priority = 3,
     },
     {
         id = "cracks",
         texturePath = "textures\\Ashfall\\clay\\cracks.dds",
         uvIndex = 1,
-        priority = 1
     },
 }
 
@@ -237,6 +325,20 @@ clayConfig.decorations = {
         ingredients = {
             ashfall_ingred_coal_01 = 1,
         }
+    },
+    {
+        id = "charcoalslip2",
+        name = "Charcoal Slip 2",
+        description = "Broad branching marks rubbed pale on a dark charcoal slip.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\charcoal-slip-2_r.dds",
+            fired = "textures\\Ashfall\\clay\\charcoal-slip-2_f.dds",
+        },
+        skillRequirement = 10,
+        firingStage = "firing",
+        ingredients = {
+            ashfall_ingred_coal_01 = 1,
+        },
     },
     {
         id = "slip_2",
@@ -270,6 +372,48 @@ clayConfig.decorations = {
     },
 
     {
+        id = "bonemealslip",
+        name = "Bonemeal Slip 1",
+        description = "Bonemeal leaves a pale maze of angled lines on exposed clay.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\bonemeal-slip_r.dds",
+            fired = "textures\\Ashfall\\clay\\bonemeal-slip_f.dds",
+        },
+        skillRequirement = 15,
+        firingStage = "firing",
+        ingredients = {
+            ingred_bonemeal_01 = 1,
+        }
+    },
+    {
+        id = "bonemealslip2",
+        name = "Bonemeal Slip 2",
+        description = "Bonemeal paints a band of hooked waves in ivory over bare clay.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\bonemeal-slip-2_r.dds",
+            fired = "textures\\Ashfall\\clay\\bonemeal-slip-2_f.dds",
+        },
+        skillRequirement = 15,
+        firingStage = "firing",
+        ingredients = {
+            ingred_bonemeal_01 = 1,
+        },
+    },
+    {
+        id = "scaleimprint",
+        name = "Scale Imprint",
+        description = "Overlapping scallops pressed into the clay with scales.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\scale-imprint_r.dds",
+            fired = "textures\\Ashfall\\clay\\scale-imprint_f.dds",
+        },
+        skillRequirement = 15,
+        firingStage = "firing",
+        ingredients = {
+            ingred_scales_01 = 1,
+        }
+    },
+    {
         id = "ashwash",
         name = "Ash Wash",
         description = "A wash of wood ash, giving a subtle green tint to the clay.",
@@ -284,9 +428,23 @@ clayConfig.decorations = {
         }
     },
     {
+        id = "ashsaltglaze",
+        name = "Ash Glaze",
+        description = "Ash salts fire to a smoky glaze with bronze mineral runs.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\ash-salts-glaze_r.dds",
+            fired = "textures\\Ashfall\\clay\\ash-salts-glaze_f.dds",
+        },
+        skillRequirement = 25,
+        firingStage = "glazing",
+        ingredients = {
+            ingred_ash_salts_01 = 1,
+        }
+    },
+    {
         id = "firesaltglaze",
         name = "Fire Glaze",
-        description = "A glaze made from fire salts, creating a deep red finish with a firey red drip pattern.",
+        description = "Fire salts give the fired glaze a deep red finish with bright red drips.",
         textures = {
             raw = "textures\\Ashfall\\clay\\glazefire_r.dds",
             fired = "textures\\Ashfall\\clay\\glazefire_f.dds",
@@ -295,6 +453,34 @@ clayConfig.decorations = {
         firingStage = "glazing",
         ingredients = {
             ingred_fire_salts_01 = 1,
+        }
+    },
+    {
+        id = "frostsaltglaze",
+        name = "Frost Glaze",
+        description = "Frost salts give the fired glaze a blue finish with pale, icy drips.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\glazefrost_r.dds",
+            fired = "textures\\Ashfall\\clay\\glazefrost_f.dds",
+        },
+        skillRequirement = 30,
+        firingStage = "glazing",
+        ingredients = {
+            ingred_frost_salts_01 = 1,
+        }
+    },
+    {
+        id = "voidsaltglaze",
+        name = "Void Glaze",
+        description = "Void salts give the fired glaze a dark violet finish with muted lilac drips.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\glazevoid_r.dds",
+            fired = "textures\\Ashfall\\clay\\glazevoid_f.dds",
+        },
+        skillRequirement = 35,
+        firingStage = "glazing",
+        ingredients = {
+            ingred_void_salts_01 = 1,
         }
     }
 }

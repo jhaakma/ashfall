@@ -5,7 +5,6 @@ local logger = common.createLogger("PotteryDecals")
 ---@field id string The unique identifier for this decal type
 ---@field texturePath string The path to the decal texture file
 ---@field uvIndex number The UV index to use for the decal (default: 1)
----@field priority number The rendering priority of the decal (higher renders below lower, default: 0)
 
 ---@class Ashfall.Clay.PotteryDecals : Ashfall.Clay.PotteryDecals.data
 ---@field texture niSourceTexture The loaded texture for the decal
@@ -41,7 +40,6 @@ function PotteryDecals:new(data)
     self.__index = self
     ---@cast obj Ashfall.Clay.PotteryDecals
     obj.uvIndex = obj.uvIndex or 1
-    obj.priority = obj.priority or 0
     obj.texture = niSourceTexture.createFromPath(obj.texturePath)
     return obj --[[@as Ashfall.Clay.PotteryDecals]]
 end
@@ -70,20 +68,23 @@ function PotteryDecals:applyDecal(sceneNode)
     end
     logger:trace("Applying decal %s to sceneNode", self.id)
 
+    -- A cooking pot also contains the hanger, liquid, steam and any attached ladle.
+    sceneNode = sceneNode:getObjectByName("POTTERY_BODY") or sceneNode
     local didUpdate = false
     ---@param node niNode
     for node in table.traverse{sceneNode} do
         local texturingProperty = node.texturingProperty
         local alphaProperty = node.alphaProperty
-        local noDecalsName = node.parent.name and node.parent.name == "NO_DECALS"
+        local noDecalsName = node.parent and node.parent.name == "NO_DECALS"
         if texturingProperty and (not alphaProperty) and (not noDecalsName) then
             if not self:hasDecal(texturingProperty) then
                 node.texturingProperty = node.texturingProperty:clone()
-                logger:trace("Setting decal to priority %d with UV index %d", self.priority, self.uvIndex)
-                local decal = node.texturingProperty:addDecalMap(self.texture, self.priority)
-                decal.texCoordSet = self.uvIndex
-                logger:trace("Applied decal to node")
-                didUpdate = true
+                -- MWSE appends decals in the order applied.
+                local decal = node.texturingProperty:addDecalMap(self.texture)
+                if decal then
+                    decal.texCoordSet = self.uvIndex
+                    didUpdate = true
+                end
             end
         end
     end

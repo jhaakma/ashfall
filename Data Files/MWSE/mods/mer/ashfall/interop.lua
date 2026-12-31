@@ -248,10 +248,13 @@ Interop.registerWaterContainers = function(e, includeOverrides)
                 weight = data.weight,
                 value = data.value,
                 holdsStew = data.holdsStew,
+                canReheat = data.canReheat,
+                emptyToPickUp = data.emptyToPickUp,
                 waterMaxHeight = data.waterMaxHeight,
                 waterMinHeight = data.waterMinHeight,
                 minSteamHeight = data.minSteamHeight,
                 waterMaxScale = data.waterMaxScale,
+                waterScales = data.waterScales,
             }
             logger:debug("    %s: { capacity: %d%s%s%s }",
                 id,

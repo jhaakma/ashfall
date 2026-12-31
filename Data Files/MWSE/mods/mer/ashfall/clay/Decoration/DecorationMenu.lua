@@ -28,6 +28,8 @@ local DecorationMenu = {}
 local common = require("mer.ashfall.common.common")
 local logger = common.createLogger("ClayDecorationMenu")
 local Decals = require("mer.ashfall.clay.Visuals.PotteryDecals")
+local Decoration = require("mer.ashfall.clay.Decoration.Decoration")
+local Ingredients = require("mer.ashfall.clay.Ingredients")
 logger.logLevel = "TRACE"
 
 local PreviewPane = require("CraftingFramework.components.PreviewPane")
@@ -61,10 +63,6 @@ function DecorationMenu:new(e)
     for _, decoration in ipairs(e.decorations) do
         decorationDict[decoration.id] = decoration
     end
-
-    table.sort(e.decorations, function(a, b)
-        return a.name < b.name
-    end)
 
     local obj = {
         title = e.title,
@@ -184,7 +182,7 @@ function DecorationMenu:createRequirementsStats(column)
     local statsPane = column:createBlock{ id = "Ashfall:DecorationRequirementsStatsPane" }
     statsPane.widthProportional = 1.0
     statsPane.autoHeight = true
-    statsPane.minHeight = 120
+    statsPane.minHeight = 200
     statsPane.flowDirection = "top_to_bottom"
     statsPane.paddingAllSides = 8
 
@@ -208,8 +206,8 @@ function DecorationMenu:createPreview(previewContainer)
 
     -- Create PreviewPane instance (keeping it square)
     self.previewPane = PreviewPane:new({
-        width = 350,
-        height = 350,
+        width = 400,
+        height = 400,
         parentElement = block,
     })
     self.previewPane:create()
@@ -458,6 +456,9 @@ function DecorationMenu:updateRequirementsStats()
             skillLabel.color = tes3ui.getPalette(tes3.palette.disabledColor)
         end
 
+        local stage = Decoration.getFiringStage(decoration)
+        stats:createLabel{ text = string.format("%s heat: %g", stage.name, stage.minTemp) }
+
         -- Show ingredient requirements
         if decoration.ingredients and table.size(decoration.ingredients) > 0 then
             local ingredientsHeaderLabel = stats:createLabel{ text = "\nIngredients:" }
@@ -468,7 +469,7 @@ function DecorationMenu:updateRequirementsStats()
                 if not itemObject then
                     logger:warn("Ingredient object not found: %s", ingredientId)
                 else
-                    local itemCount = tes3.getItemCount({ reference = tes3.player, item = itemObject })
+                    local itemCount = Ingredients.getCount(ingredientId)
 
                     local itemName = itemObject and itemObject.name or ingredientId
 

@@ -1,22 +1,13 @@
 
-local rcmeButtons = {
-    {
-        menu = "Ashfall:DecorationMenu",
-        button =  "Ashfall:DecorationMenuCancelButton"
-    },
-    {
-        menu = "Ashfall:ShapingMenu",
-        button = "Ashfall:ShapingMenuCancelButton"
-    },
-}
-event.register(tes3.event.initialized, function()
-    local RightClickMenuExit = include("mer.RightClickMenuExit")
-    if RightClickMenuExit and RightClickMenuExit.registerMenu then
-        for _, data in ipairs(rcmeButtons) do
-            RightClickMenuExit.registerMenu{
-                menuId = data.menu,
-                buttonId = data.button
-            }
-        end
-    end
-end)
+-- Ashfall loads its integrations during initialized, so register here.
+local RightClickMenuExit = include("mer.RightClickMenuExit")
+if RightClickMenuExit and RightClickMenuExit.registerMenu then
+    RightClickMenuExit.registerMenu{
+        menuId = "Ashfall:DecorationMenu",
+        buttonId = "Ashfall:DecorationMenuCancelButton",
+    }
+    RightClickMenuExit.registerMenu{
+        menuId = "Ashfall:ShapingMenu",
+        buttonId = "Ashfall:ShapingMenuCancelButton",
+    }
+end

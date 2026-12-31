@@ -53,46 +53,52 @@ function PotteryBreaking.setDecals(reference, data)
     end
 end
 
----Break a pottery item, replacing it with animated broken clay activator
+---Break a pottery item, replacing it with an animated broken clay activator.
 ---@param e { reference: tes3reference, recipe: Ashfall.PotteryRecipe|nil, shouldNotifyPlayer: boolean, decals: nil|Ashfall.Clay.PotteryDecals[] }
+---@return boolean replaced
 function PotteryBreaking.breakPottery(e)
-    if not e.reference then
-        logger:warn("PotteryBreaking.breakPottery() called but no reference present")
-        return
+    local reference = e.reference
+    if not reference or reference.deleted then return false end
+
+    local recipe = e.recipe
+    if not recipe then return false end
+    local brokenId = recipe.brokenId
+    if recipe.rawBrokenId and reference.baseObject.id:lower() == recipe.id:lower() then
+        brokenId = recipe.rawBrokenId
     end
+    if not brokenId then return false end
 
-    logger:trace("PotteryBreaking.breakPottery() called - pottery has broken")
-
-    if e.shouldNotifyPlayer then
-        tes3.playSound{
-            soundPath = "ashfall/potbreak.wav",
-        }
-    end
-
-    if e.recipe and e.recipe.brokenId then
-        local brokenActivator = tes3.createReference{
-            object = e.recipe.brokenId,
-            position = e.reference.position,
-            orientation = e.reference.orientation,
-            cell = e.reference.cell,
-        }
-        if brokenActivator then
-            if e.decals then
-                for _, decal in ipairs(e.decals) do
-                    decal:applyDecal(brokenActivator.sceneNode)
-                end
+    local brokenActivator
+    local ok, failure = pcall(function()
+        brokenActivator = assert(tes3.createReference{
+            object = brokenId,
+            position = reference.position,
+            orientation = reference.orientation,
+            cell = reference.cell,
+            scale = reference.scale,
+        }, "Could not place broken pottery")
+        if e.decals then
+            for _, decal in ipairs(e.decals) do
+                decal:applyDecal(brokenActivator.sceneNode)
             end
-
-            brokenActivator.hasNoCollision = true
-            tes3.playAnimation{
-                reference = brokenActivator,
-                group = tes3.animationGroup.idle2,
-                flag = tes3.animationStartFlag.immediate,
-                loopCount = 0
-            }
         end
-        e.reference:delete()
+        brokenActivator.hasNoCollision = true
+        tes3.playAnimation{
+            reference = brokenActivator,
+            group = tes3.animationGroup.idle2,
+            startFlag = tes3.animationStartFlag.immediate,
+            loopCount = 0,
+        }
+        reference:delete()
+    end)
+    if not reference.deleted then
+        if brokenActivator and not brokenActivator.deleted then brokenActivator:delete() end
+        logger:error("Could not shatter %s: %s", reference.baseObject.id, failure or "Source was not deleted")
+        return false
     end
+    if not ok then logger:error("Shatter cleanup failed for %s: %s", brokenId, failure) end
+    if e.shouldNotifyPlayer then tes3.playSound{ soundPath = "ashfall/potbreak.wav" } end
+    return true
 end
 
 ---Check if a reference is a broken pottery activator
@@ -110,6 +116,9 @@ function PotteryBreaking.onActivateBroken(e)
     if not PotteryBreaking.isBrokenActivator(e.target) then
         return
     end
+    if e.target.tempData.ashfallShardsCollected then return false end
+    e.target.tempData.ashfallShardsCollected = true
+    local handle = tes3.makeSafeObjectHandle(e.target)
 
     tes3.addItem{
         reference = tes3.player,
@@ -118,7 +127,8 @@ function PotteryBreaking.onActivateBroken(e)
         showMessage = true
     }
     timer.delayOneFrame(function()
-        e.target:delete()
+        local ref = handle:getObject()
+        if ref then ref:delete() end
     end)
     return false
 end

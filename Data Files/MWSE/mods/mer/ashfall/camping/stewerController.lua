@@ -5,11 +5,12 @@ local common = require ("mer.ashfall.common.common")
 local config = require("mer.ashfall.config").config
 local logger = common.createLogger("stewerController")
 local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
+local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 local foodConfig = common.staticConfigs.foodConfig
 local hungerController = require("mer.ashfall.needs.hungerController")
 local thirstController = require("mer.ashfall.needs.thirstController")
 local ReferenceController = require("mer.ashfall.referenceController")
-local stewCookRate = 40
+local stewCookRate = require("mer.ashfall.config.liquidHeating").stewRate
 local STEWER_UPDATE_INTERVAL_GAMEHOURS = 0.001
 
 local staticConfigs = require('mer.ashfall.config.staticConfigs')
@@ -66,26 +67,25 @@ local function updateBuffs(e)
 end
 
 
----@param e simulateEventData
-local function updateStewers(e)
+local function updateStewers()
+    -- On load the first simulate event can still carry the previous world's time.
+    local now = tes3.getSimulationTimestamp()
 
     local function doUpdate(stewerRef)
+        if HeatUtil.isWaterRestPending(stewerRef) then return end
         local liquidContainer = LiquidContainer.createFromReference(stewerRef)
         if not liquidContainer then return end
         if liquidContainer.waterAmount == 0 then return end
 
-        liquidContainer.lastStewUpdated = liquidContainer.lastStewUpdated or e.timestamp
-        local difference = e.timestamp - liquidContainer.lastStewUpdated
-
-        if difference < 0 then
-            logger:error("STEWER liquidContainer.lastStewUpdated(%.4f) is ahead of e.timestamp(%.4f).",
-                liquidContainer.lastStewUpdated, e.timestamp)
-            --something fucky happened
-            liquidContainer.lastStewUpdated = e.timestamp
+        local last = liquidContainer.lastStewUpdated
+        if not last or now < last then
+            liquidContainer.lastStewUpdated = now
+            return
         end
 
+        local difference = now - last
         if difference > STEWER_UPDATE_INTERVAL_GAMEHOURS then
-            liquidContainer.lastStewUpdated = e.timestamp
+            liquidContainer.lastStewUpdated = now
             local hasWater = liquidContainer.waterAmount and liquidContainer.waterAmount > 0
             if hasWater then
                 liquidContainer.waterHeat = liquidContainer.waterHeat or 0
@@ -107,7 +107,7 @@ local function updateStewers(e)
 end
 
  event.register("simulate", function(e)
-    updateStewers(e)
+    updateStewers()
     updateBuffs(e)
  end)
 

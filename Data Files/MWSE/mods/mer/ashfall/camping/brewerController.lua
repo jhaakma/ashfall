@@ -5,11 +5,12 @@ local common = require ("mer.ashfall.common.common")
 local logger = common.createLogger("brewerController")
 local teaConfig = common.staticConfigs.teaConfig
 local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
+local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 --Tea resist
 local temperatureController = require("mer.ashfall.temperatureController")
 temperatureController.registerBaseTempMultiplier({ id = "firePetalTeaEffect", coldOnly = true })
 temperatureController.registerBaseTempMultiplier({ id = "hollyTeaEffect", coldOnly = true })
-local brewRate = 160
+local brewRate = require("mer.ashfall.config.liquidHeating").brewRate
 local BREWER_UPDATE_INTERVAL = 0.001
 local ReferenceController = require("mer.ashfall.referenceController")
 local staticConfigs = require('mer.ashfall.config.staticConfigs')
@@ -134,22 +135,22 @@ local function onDrinkTea(e)
 end
 event.register("Ashfall:DrinkTea", onDrinkTea)
 
----@param e simulateEventData
-local function updateBrewers(e)
+local function updateBrewers()
+    -- On load the first simulate event can still carry the previous world's time.
+    local now = tes3.getSimulationTimestamp()
     local function doUpdate(brewerRef_)
+        if HeatUtil.isWaterRestPending(brewerRef_) then return end
         ---@type Ashfall.LiquidContainer
         local liquidContainer = LiquidContainer.createFromReference(brewerRef_)
-        liquidContainer.data.lastBrewUpdated = liquidContainer.data.lastBrewUpdated or e.timestamp
-        local difference = e.timestamp - liquidContainer.data.lastBrewUpdated
-
-        if difference < 0 then
-            logger:error("BREWER liquidContainer.data.lastBrewUpdated(%.4f) is ahead of e.timestamp(%.4f).",
-                liquidContainer.data.lastBrewUpdated, e.timestamp)
-            liquidContainer.data.lastBrewUpdated = e.timestamp
+        local last = liquidContainer.lastBrewUpdated
+        if not last or now < last then
+            liquidContainer.lastBrewUpdated = now
+            return
         end
 
+        local difference = now - last
         if difference > BREWER_UPDATE_INTERVAL then
-            liquidContainer.lastBrewUpdated = e.timestamp
+            liquidContainer.lastBrewUpdated = now
             local hasWater = liquidContainer.waterAmount and liquidContainer.waterAmount > 0
             if hasWater then
                 liquidContainer.waterHeat =  liquidContainer.waterHeat  or 0

@@ -3,11 +3,11 @@ local logger = common.createLogger("Kiln")
 local CraftingFramework = require("CraftingFramework")
 local ReferenceManager = CraftingFramework.ReferenceManager
 local ItemInstance = require("CraftingFramework.carryableContainers.components.ItemInstance")
-local TimeGapSimulator = require("CraftingFramework.components.TimeGapSimulator")
 local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 local HeatCurve = require("mer.ashfall.heat.HeatCurve")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 local Brick = require("mer.ashfall.clay.Brick")
+local refManager
 
 ---@class Ashfall.Clay.Kiln.data
 ---@field firingProgress number Progress towards firing, from 0 to 1
@@ -72,78 +72,29 @@ function Kiln:updateVisuals()
 end
 
 function Kiln:fireMaterials()
-    local rawBrickid = Brick.rawId
-    local firedBrickId = Brick.firedId
-
-    logger:debug("Firing materials in kiln reference: %s", self.reference)
-    local rawBrickCount = self.reference.data.materialsUsed[rawBrickid] or 0
-    self.reference.data.materialsUsed[rawBrickid] = nil
-    self.reference.data.materialsUsed[firedBrickId] = self.reference.data.materialsUsed[firedBrickId] or 0
-    self.reference.data.materialsUsed[firedBrickId] = self.reference.data.materialsUsed[firedBrickId] + rawBrickCount
+    -- A kiln placed without a crafting record has no construction bricks to convert.
+    local materials = self.reference.data.materialsUsed
+    if not materials or not materials[Brick.rawId] then return end
+    materials[Brick.firedId] = (materials[Brick.firedId] or 0) + materials[Brick.rawId]
+    materials[Brick.rawId] = nil
 end
 
 function Kiln:progressFiring()
-    self.data.firingProgress = self.data.firingProgress or 0
     local now = tes3.getSimulationTimestamp()
-    self.data.hourLastUpdated = self.data.hourLastUpdated or now
-    local hoursPassed = now - self.data.hourLastUpdated
-    if hoursPassed < 0 then
-        logger:warn("Negative hours passed since last update for kiln reference: %s. This may indicate a problem with the game clock or simulation timestamp.", self.reference)
-        hoursPassed = 0
-    end
-    if hoursPassed <= 0 then
-        self.data.hourLastUpdated = now
-        return
-    end
-
-    -- Refresh snapshot while actively burning so we can simulate long gaps later.
-    if self.reference.data
-        and self.reference.data.isLit
-        and (self.reference.data.fuelLevel or 0) > 0 then
-        self.data.lastHeatSourceSnapshot = HeatCurve.snapshotFuelConsumer(self.reference)
-    end
-
+    local elapsed = now - (self.data.hourLastUpdated or now)
+    -- Use the fuel present at the start of the gap. The live controller may
+    -- already have consumed the entire load by the time this frame runs.
     local snap = self.data.lastHeatSourceSnapshot
-    if not snap then
-        self.data.hourLastUpdated = now
-        return
-    end
-
-    local snapOffset = self.data.hourLastUpdated - (snap.timestamp or self.data.hourLastUpdated)
-    if snapOffset > 0 then
-        snap = HeatCurve.advanceSnapshot(snap, snapOffset)
-    end
-
-    local firingHeat = Campfire.STAGES.firing.minTemp
-    local targetHeatAt = HeatCurve.makeTargetHeatFn(snap)
-
-    TimeGapSimulator.advance(hoursPassed, {
-        stepHours = 0.25,
-        startTimestamp = self.data.hourLastUpdated,
-        targetValueAt = function(tHours)
-            return targetHeatAt(tHours)
-        end,
-        getCurrentValue = function()
-            return self.data.firingProgress or 0
-        end,
-        stepTowardTarget = function(currentProgress, targetHeat, dtHours, timestamp)
-            if targetHeat >= firingHeat then
-                local progressIncrease = dtHours * Kiln.PROGRESS_PER_HOUR
-                self.data.firingProgress = math.clamp(currentProgress + progressIncrease, 0, 1)
-            else
-                self.data.firingProgress = currentProgress
-            end
-            self.data.hourLastUpdated = timestamp
-        end,
-        onStep = function()
-            if self.data.firingProgress and self.data.firingProgress >= 1 then
-                return false
-            end
-        end,
-    })
-
-    self.data.lastHeatSourceSnapshot = HeatCurve.advanceSnapshot(snap, hoursPassed)
     self.data.hourLastUpdated = now
+    self.data.lastHeatSourceSnapshot = self.reference.data.isLit and HeatCurve.snapshotFuelConsumer(self.reference) or nil
+    if not snap or elapsed <= 0 then return end
+    local threshold = Campfire.STAGES.firing.minTemp
+    local hotHours = elapsed
+    if HeatCurve.heatAt(snap, elapsed) < threshold then
+        hotHours = HeatCurve.hoursAbove(snap, threshold)
+    end
+    local progress = (self.data.firingProgress or 0) + hotHours * Kiln.PROGRESS_PER_HOUR
+    self.data.firingProgress = math.min(progress, 1)
 end
 
 function Kiln.register(id)
@@ -155,8 +106,37 @@ function Kiln.isKiln(id)
     return Kiln.registeredKilns[id:lower()] ~= nil
 end
 
+function Kiln.findReference(matches)
+    if not refManager then return nil end
+    local result
+    refManager:iterateReferences(function(reference)
+        if not result and matches(reference) then result = reference end
+    end)
+    return result
+end
+
+function Kiln.isInsidePotteryChamber(kiln, pottery)
+    if kiln.disabled or not kiln.sceneNode or not kiln.cell or not pottery.cell
+        or (kiln.cell ~= pottery.cell and (kiln.cell.isInterior or pottery.cell.isInterior)) then return false end
+    local config = Campfire.getCampfire(kiln.baseObject.id)
+    local bounds = config and config.potteryChamber
+    if not bounds then return false end
+    local inverse, valid = kiln.sceneNode.worldTransform:invert()
+    if not valid then return false end
+    local position = inverse * pottery.position
+    return math.abs(position.x) <= bounds.halfWidth and math.abs(position.y) <= bounds.halfDepth
+        and position.z >= bounds.bottom and position.z < bounds.top
+end
+
+---Resolve the chamber even when a fire or door mesh changes.
+function Kiln.getPotteryChamber(pottery)
+    return Kiln.findReference(function(kiln)
+        return Kiln.isInsidePotteryChamber(kiln, pottery)
+    end)
+end
+
 function Kiln.initialise()
-    local refManager = ReferenceManager:new{
+    refManager = ReferenceManager:new{
         requirements = function(_, reference)
             return Kiln.registeredKilns[reference.baseObject.id:lower()] ~= nil
         end,

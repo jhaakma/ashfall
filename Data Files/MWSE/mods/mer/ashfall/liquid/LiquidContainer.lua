@@ -51,6 +51,7 @@ local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 ---@field ladle boolean A ladle is attached to the cooking pot
 ---@field capacity number Maximum water capacity of container
 ---@field holdsStew boolean Flag whether container is able to hold stew. If it can hold stew, it can't hold tea.
+---@field emptyToPickUp boolean Whether the container must be placed before filling.
 ---@field doPlaySound boolean *Default*: `true`. Flag whether to play a sound when adding water to the container
 local LiquidContainer = {}
 
@@ -135,6 +136,7 @@ function LiquidContainer.new(e)
         liquidContainer.data = dataHolder and dataHolder.data or {}
         liquidContainer.capacity = bottleData.capacity
         liquidContainer.holdsStew = bottleData.holdsStew == true
+        liquidContainer.emptyToPickUp = bottleData.emptyToPickUp == true
         liquidContainer.reference = reference
         liquidContainer.itemId = id
         liquidContainer.doPlaySound = true
@@ -145,10 +147,21 @@ function LiquidContainer.new(e)
     return nil
 end
 
---[[
-    Create a Liquid container from a given reference.
-]]
 ---@param reference tes3reference
+---@return boolean
+function LiquidContainer.isPickupBlockedByWater(reference)
+    local bottleData = common.staticConfigs.bottleList[reference.baseObject.id:lower()]
+    return bottleData ~= nil and bottleData.emptyToPickUp == true
+        and reference.supportsLuaData and (reference.data.waterAmount or 0) > 0
+end
+
+function LiquidContainer:isFillLocationValid()
+    return not self.emptyToPickUp or self.reference ~= nil
+end
+
+---Create a liquid container from a world reference.
+---@param reference tes3reference
+---@param bottleData? Ashfall.waterContainerData
 ---@return Ashfall.LiquidContainer|nil liquidContainer
 function LiquidContainer.createFromReference(reference, bottleData)
     if not reference.supportsLuaData then return nil end
@@ -252,6 +265,10 @@ function LiquidContainer.canTransfer(from, to)
     --Can't transfer to itself
     if from.data == to.data then
         return false
+    end
+
+    if not to:isFillLocationValid() then
+        return false, "Place the container before filling it."
     end
 
     --If to is a reference stack, then can't transfer
@@ -402,6 +419,7 @@ end
 
 ---@return number #The amount that was added. This may be less than the amount requested if there wasn't enough capacity in the container.
 function LiquidContainer:increase(amount)
+    if not self:isFillLocationValid() then return 0 end
     local remainingCapacity = self.capacity - self.waterAmount
     local amountToFill = math.min(amount, remainingCapacity)
     local remaining = amount - amountToFill

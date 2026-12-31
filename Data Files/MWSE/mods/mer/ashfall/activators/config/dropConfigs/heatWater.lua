@@ -1,5 +1,5 @@
---TODO
 local common = require ("mer.ashfall.common.common")
+local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 return {
     dropText = function(campfire, item, itemData)
         if campfire.data.isLit then
@@ -12,8 +12,7 @@ return {
     end,
     canDrop = function(ref, item, itemData)
         if common.helper.isModifierKeyPressed() then return false end
-        local isUtensil = common.staticConfigs.utensils[item.id:lower()]
-        if not isUtensil then
+        if not HeatUtil.canHeatWater(item) then
             return false
         end
         local hasWater = itemData

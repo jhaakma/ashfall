@@ -10,7 +10,7 @@ return {
     end,
     callback = function(reference)
         timer.delayOneFrame(function()
-            common.helper.pickUp(reference)
+            common.helper.pickUpToInventory(reference)
         end)
     end
 }

@@ -213,7 +213,7 @@ function this.playerHasFillableContainers(source)
     for _, stack in pairs(common.helper.getInventory()) do
         --Check if stack is a water container
         local bottleData = this.getBottleData(stack.object.id)
-        if bottleData then
+        if bottleData and not bottleData.emptyToPickUp then
             --get itemData/variables of the stack
             logger:trace("Found a bottle")
             if stack.variables then
@@ -271,6 +271,7 @@ function this.fillContainer(params)
                     }
                     if not to then logger:error("Could not create liquid container from inventory item") return end
                     this.callWaterMenuAction(function()
+                        if not to:isFillLocationValid() then return end
                         --Empty dirty water first if filling from infinite water source
                         if source:isInfinite() and to:getLiquidType() == "dirty" then
                             logger:debug("Removing dirty water when filling from infinite clean source")

@@ -104,6 +104,7 @@ function HeatedItem:blockPickupIfTooHot(opts)
 
     --Otherwise, if allowing to pick up, remove heat data
     self:clearData()
+    self:clearDataIfEmpty()
 end
 
 ---Reset the last temperature update to nil.
@@ -137,32 +138,47 @@ function HeatedItem:clearDataIfEmpty()
     self.dataHolder.data[HeatedItem.DATA_KEY] = nil
 end
 
+-- Integrate the existing linear-in-temperature-difference heating rate so
+-- many frames and a wait converge on the same temperature for a steady fire.
+local function nextTemperature(current, target, rate, hours)
+    local gradient = 9 / Campfire.STAGES.firing.minTemp
+    local delta = target - current
+    local change = (math.abs(delta) + 1 / gradient) * (1 - math.exp(-gradient * rate * hours))
+    return current + math.clamp(delta, -change, change)
+end
+
+function HeatedItem:hoursUntilCool(targetHeatAt)
+    local safe = Campfire.STAGES.cooking.minTemp
+    local temperature = self:getCurrentTemperature()
+    local step = 0.25
+    local rate = self:getTempChangeRate()
+    for i = 0, 95 do
+        local hours = i * step
+        local nextTemp = nextTemperature(temperature, targetHeatAt(hours), rate, step)
+        if nextTemp < safe then
+            return hours + step * math.clamp((temperature - safe) / (temperature - nextTemp), 0, 1)
+        end
+        temperature = nextTemp
+    end
+end
+
 ---Calculate what the new temperature would be given a target temperature.
----Temperature changes linearly over time based on configured change rate.
 ---@param targetTemperature number
 ---@return number newTemperature
 function HeatedItem:calculateNewTemperature(targetTemperature)
     local now = tes3.getSimulationTimestamp()
     local lastUpdate = self.data.lastTemperatureUpdate or now
-    local hoursElapsed = now - lastUpdate
+    local hoursElapsed = math.max(0, now - lastUpdate)
 
     local currentTemp = self.data.currentTemperature or 0
-    local tempDifference = targetTemperature - currentTemp
-
-    -- Speed up heating/cooling when the temperature difference is large.
-    local differenceEffect = math.remap(math.abs(tempDifference), 0, Campfire.STAGES.firing.minTemp, 1.0, 10.0)
-    differenceEffect = math.max(differenceEffect, 1.0)
-
-    local maxTempChange = self:getTempChangeRate() * hoursElapsed * differenceEffect
-    local tempChange = math.clamp(tempDifference, -maxTempChange, maxTempChange)
-    local newTemp = currentTemp + tempChange
+    local newTemp = nextTemperature(currentTemp, targetTemperature, self:getTempChangeRate(), hoursElapsed)
 
     logger:trace(
         "Temperature calculation: current=%s, target=%s, elapsed=%.2fh, change=%s, new=%s",
         currentTemp,
         targetTemperature,
         hoursElapsed,
-        tempChange,
+        newTemp - currentTemp,
         newTemp
     )
 
@@ -238,20 +254,14 @@ function HeatedItem:stepTowardTargetHeat(targetHeat, dtHours, opts, timestamp)
     local oldTemp = self.data.currentTemperature or 0
     self.data.targetHeat = targetHeat
 
-    local tempDiff = targetHeat - oldTemp
-    local differenceEffect = math.remap(math.abs(tempDiff), 0, Campfire.STAGES.firing.minTemp, 1.0, 10.0)
-    differenceEffect = math.max(differenceEffect, 1.0)
-
-    local maxTempChange = self:getTempChangeRate() * dt * differenceEffect
-    local tempChange = math.clamp(tempDiff, -maxTempChange, maxTempChange)
-    local newTemp = oldTemp + tempChange
+    local newTemp = nextTemperature(oldTemp, targetHeat, self:getTempChangeRate(), dt)
 
     logger:trace(
         "Step: dt=%.3fh current=%s target=%s change=%s new=%s",
         dt,
         oldTemp,
         targetHeat,
-        tempChange,
+        newTemp - oldTemp,
         newTemp
     )
 
@@ -351,6 +361,8 @@ function HeatedItem.onUiObjectTooltip(e)
     if not e or not e.object then
         return
     end
+    -- UnfiredPottery displays the actual process for the selected finish.
+    if PotteryRecipe.isPotteryItem(e.object) then return end
 
     local hasHeatData = false
     if e.itemData and e.itemData.data and e.itemData.data[HeatedItem.DATA_KEY] then
@@ -368,12 +380,7 @@ function HeatedItem.onUiObjectTooltip(e)
         return
     end
 
-    local kind = "fired"
-    if PotteryRecipe.isPotteryItem(e.object) then
-        kind = "unfired"
-    end
-
-    local tempLabel = PotteryTooltips.getTemperatureLabel(heated, { kind = kind })
+    local tempLabel = PotteryTooltips.getTemperatureLabel(heated, { kind = "fired" })
     if tempLabel then
         PotteryTooltips.addLabelsToTooltip(e.tooltip, { tempLabel })
     end

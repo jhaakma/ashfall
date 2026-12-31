@@ -119,6 +119,10 @@ local attachNodes = {
                 }
                 moveOriginToAttachPoint(mesh)
                 mesh.name = idToNameMappings[campfire.data.utensil]
+                if campfire.data.utensilPottery then
+                    local FiredPottery = require("mer.ashfall.clay.FiredPottery")
+                    FiredPottery.applyDecals(mesh, campfire.data.utensilPottery)
+                end
                 return mesh
             end
         end,
@@ -349,10 +353,11 @@ local switchNodeValues = {
     end,
     SWITCH_STEW = function(reference)
         if reference.data.utensil and reference.data.utensil ~= "cookingPot" then return "OFF" end
+        if (reference.data.waterAmount or 0) <= 0 then return "OFF" end
         return reference.data.stewLevels and "STEW" or "WATER"
     end,
     SWITCH_TEA = function(reference)
-        logger:trace("Found tea switch")
+        if (reference.data.waterAmount or 0) <= 0 then return "OFF" end
         local hasTea = reference.data.waterType ~= nil
             and reference.data.waterType ~= "dirty"
         local thisState = hasTea and "TEA" or "WATER"
@@ -511,6 +516,13 @@ local function updateWaterHeight(reference)
     local minSteamHeight = utensilData.minSteamHeight or (waterMaxHeight/2)
     local waterLevel = reference.data.waterAmount or 0
     local scale = math.min(math.remap(waterLevel, 0, capacity, 1, waterMaxScale), waterMaxScale )
+    -- Narrow-necked vessels widen at the shoulder and taper towards the lip.
+    local scales = utensilData.waterScales
+    if scales and #scales >= 2 then
+        local depth = math.clamp(waterLevel / capacity, 0, 1) * (#scales - 1)
+        local index = math.min(math.floor(depth) + 1, #scales - 1)
+        scale = math.remap(depth, index - 1, index, scales[index], scales[index + 1])
+    end
     local height = math.min(math.remap(waterLevel, 0, capacity, 0, waterMaxHeight), waterMaxHeight)
 
     local waterNode = reference.sceneNode:getObjectByName("POT_WATER")

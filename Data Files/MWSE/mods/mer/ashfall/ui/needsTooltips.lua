@@ -8,6 +8,10 @@ local itemTooltips = require("mer.ashfall.ui.itemTooltips")
 local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
 local Bellows = require("mer.ashfall.camping.Bellows")
 local CampfireUI = require("mer.ashfall.camping.campfire.CampfireUI")
+local OilLampRecords = require("mer.ashfall.clay.OilLampRecords")
+local RawClay = require("mer.ashfall.clay.RawClay")
+local ActivatorController = require("mer.ashfall.activators.activatorController")
+local StaticActivator = require("CraftingFramework").StaticActivator
 
 local function updateFoodTile(e)
     if foodConfig.getGrillValues(e.item) then
@@ -52,9 +56,10 @@ local function updateWaterTile(e)
    if liquidContainer then
 
         logger:trace("Updating bottle data tile")
-        local maxHeight = 32 * math.max(0.33, liquidContainer.capacity / common.staticConfigs.capacities.MAX)
+        local heightRatio = math.clamp(liquidContainer.capacity / common.staticConfigs.capacities.MAX, 0.33, 1)
+        local maxHeight = 32 * heightRatio
 
-        local indicatorBlock = e.element:createThinBorder()
+        local indicatorBlock = e.element:createThinBorder{ id = "Ashfall:waterGauge" }
         indicatorBlock.consumeMouseEvents = false
         indicatorBlock.absolutePosAlignX = 0.1
         indicatorBlock.absolutePosAlignY = 1.0
@@ -86,7 +91,7 @@ local function updateWaterTile(e)
 end
 
 --Adds fillbar showing how much water is left in a bottle.
---Height of fillbar border based on capacity of bottle.
+-- The border scales with capacity up to the height of the inventory icon.
 local function updateFoodAndWaterTile(e)
         if not common.data then
             return
@@ -96,6 +101,12 @@ local function updateFoodAndWaterTile(e)
 end
 event.register( "itemTileUpdated", updateFoodAndWaterTile )
 
+-- UI Expansion can refresh the picker before the initial activation handler.
+local function ensureWaterGauge(e)
+    if common.data and not e.element:findChild("Ashfall:waterGauge") then
+        updateWaterTile(e)
+    end
+end
 
 local function onMenuInventorySelectMenu(e)
     local scrollpane = e.element:findChild(tes3ui.registerID("MenuInventorySelect_scrollpane"))
@@ -118,7 +129,9 @@ local function onMenuInventorySelectMenu(e)
         local textID = tes3ui.registerID("MenuInventorySelect_item_brick")
         local textBlock = block:findChild(textID)
 
-        updateFoodAndWaterTile{ item = obj, itemData = itemData, element = iconBlock}
+        local tile = { item = obj, itemData = itemData, element = iconBlock }
+        updateFoodTile(tile)
+        ensureWaterGauge(tile)
 
         -- if common.data.inventorySelectTeaBrew then
         --     local teaData = teaConfig.teaTypes[obj.id:lower()]
@@ -131,6 +144,26 @@ local function onMenuInventorySelectMenu(e)
 
 end
 event.register("uiActivated", onMenuInventorySelectMenu, { priority = -10, filter = "MenuInventorySelect"})
+
+local function showAimedAttachmentTooltip(reference, tooltip)
+    if tes3ui.menuMode() then return false end
+
+    local hit = StaticActivator.getLookingAt()
+    if not hit or hit.reference ~= reference or not hit.object then return false end
+
+    local config = ActivatorController.getActivatorMenuConfig(reference, hit.object.parent)
+    if not config or not config.replaceNativeTooltip then return false end
+
+    local title = tooltip:findChild("HelpMenu_name")
+    local name = ActivatorController.getAttachmentName(reference, config)
+    if not title or not name then return false end
+
+    title.text = name
+    if config.tooltipExtra then
+        config.tooltipExtra(reference, tooltip)
+    end
+    return true
+end
 
 local function createNeedsTooltip(e)
     local tooltip = e.tooltip
@@ -148,6 +181,9 @@ local function createNeedsTooltip(e)
         reference = e.reference,
         tooltip = tooltip
     }
+    if e.object.id:lower() == RawClay.rawClayId then
+        common.helper.addLabelToTooltip(tooltip, "Place and activate to shape")
+    end
 
     local icon = e.tooltip:findChild(tes3ui.registerID("HelpMenu_icon"))
     if icon then
@@ -165,9 +201,11 @@ local function createNeedsTooltip(e)
             string.format("%sx Heat", Bellows.MAX_HEAT_EFFECT) )
     end
 
-    --Fuel Consumers
-    if e.itemData and e.itemData.data.fuelLevel then
-        CampfireUI.createTooltip(e.reference, tooltip)
+    -- Oil lamps have their own fuel tooltip.
+    if e.reference and e.itemData and e.itemData.data.fuelLevel and not OilLampRecords.isOilLamp(e.object) then
+        if not showAimedAttachmentTooltip(e.reference, tooltip) then
+            CampfireUI.createTooltip(e.reference, tooltip)
+        end
     end
 end
 
@@ -222,3 +260,5 @@ local function teaBrewingTooltip(e)
 end
 
 event.register("uiObjectTooltip", teaBrewingTooltip, { priority = -101})
+
+return { ensureWaterGauge = ensureWaterGauge }

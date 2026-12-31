@@ -5,11 +5,13 @@ local Material = CraftingFramework.Material
 
 ---@exact
 ---@class Ashfall.Clay.Brick
----@field rawMenuActivator CraftingFramework.MenuActivator
----@field firedMenuActivator CraftingFramework.MenuActivator
+---@field menuActivator CraftingFramework.MenuActivator
 local Brick = {
     rawId = "ashfall_brick_raw_01",
     firedId = "ashfall_brick_fired_01",
+    mouldId = "ashfall_brick_mold_fired",
+    mouldToolId = "ashfall_brick_mould",
+    directKilnRecipeId = "brick:kiln_from_clay",
     menuEvent = "Ashfall:BrickMenu"
 }
 
@@ -53,6 +55,7 @@ local plainRawBrickData = {
         cachedShelterStatus = true,
         lastShelterCheck = true,
         lastFiredTimestamp = true,
+        lastDryingSources = true,
     },
     Ashfall_HeatedItem = {
         currentTemperature = 0,
@@ -95,7 +98,10 @@ local menuData = {
     name = "Brick Crafting",
     type = "event",
     id = "BrickCraftingMenu",
-    recipes = {}
+    recipes = {},
+    doesTimePass = function()
+        return require("mer.ashfall.config").config.craftingTakesTime
+    end
 }
 
 ---@type CraftingFramework.Material.data
@@ -110,23 +116,18 @@ local brickMaterialData = {
 
 function Brick.initialise()
     Material:registerMaterials{brickMaterialData}
+    CraftingFramework.Tool:new{ id = Brick.mouldToolId, name = "Brick Mould", ids = { Brick.mouldId } }
 
     -- Run before helper.pickUp claims activation for bricks on the mould.
     event.register("activate", clearPlainRawBrickData, { priority = 1000001 })
 
-    local rawMenuData = table.copy(menuData)
-    rawMenuData.id = "RawBrickCraftingMenu"
-    Brick.rawMenuActivator = CraftingFramework.MenuActivator:new(rawMenuData)
-
-    local firedMenuData = table.copy(menuData)
-    firedMenuData.id = "FiredBrickCraftingMenu"
-    Brick.firedMenuActivator = CraftingFramework.MenuActivator:new(firedMenuData)
+    Brick.menuActivator = CraftingFramework.MenuActivator:new(menuData)
 
     event.register("equip", function(e)
-        if Brick.isRawBrick(e.item) then
-            Brick.rawMenuActivator:openMenu()
-        elseif Brick.isFiredBrick(e.item) then
-            Brick.firedMenuActivator:openMenu()
+        if e.reference ~= tes3.player or not e.item then return end
+        if e.item.id:lower() == Brick.mouldId or Brick.isBrick(e.item) then
+            Brick.menuActivator:openMenu()
+            return false
         end
     end)
 end

@@ -9,6 +9,7 @@ local WoodStack = require("mer.ashfall.items.woodStack")
 local BrickShed = require("mer.ashfall.items.brickShed")
 local Workbench = require("mer.ashfall.items.workbench")
 local Planter = require("mer.ashfall.items.planter.Planter")
+local planterConfig = require("mer.ashfall.items.planter.config")
 local Material = require("CraftingFramework").Material
 local PotteryWheel = require("mer.ashfall.clay.PotteryWheel")
 local config = require("mer.ashfall.config").config
@@ -240,6 +241,11 @@ this.materials = {
             "t_ingcrea_yethresin_01",
 
         }
+    },
+    {
+        id = "lamp_oil",
+        name = "Lamp Oil",
+        ids = { "t_ingspice_oliveoil_01" },
     },
     {
         id = "wood",
@@ -663,7 +669,7 @@ local bushCraftingRecipes = {
             placeCallback = Planter.placeCallback,
             positionCallback = Planter.placeCallback,
             destroyCallback = Planter.destroyCallback,
-            maxSteepness = 15,
+            maxSteepness = math.rad(planterConfig.maxSteepnessDegrees),
             timeTaken = CRAFT_TIMES.small,
         },
         {
@@ -688,7 +694,7 @@ local bushCraftingRecipes = {
             placeCallback = Planter.placeCallback,
             positionCallback = Planter.placeCallback,
             destroyCallback = Planter.destroyCallback,
-            maxSteepness = 15,
+            maxSteepness = math.rad(planterConfig.maxSteepnessDegrees),
             timeTaken = CRAFT_TIMES.small,
         },
         {
@@ -882,6 +888,40 @@ local bushCraftingRecipes = {
             timeTaken = CRAFT_TIMES.medium,
         },
         {
+            id = "bushcraft:ashfall_oven_01",
+            craftableId = "ashfall_oven_01",
+            description = "Build a clay oven on a stone base. Place one portion of dough on the shelf and keep the fire at cooking heat for an hour.",
+            materials = {
+                { material = "stone", count = 8 },
+                { material = "ashfall_raw_clay_01", count = 8 },
+            },
+            category = this.categories.structures,
+            timeTaken = CRAFT_TIMES.large,
+            noMenu = true,
+            craftCallback = function(_, e)
+                e.reference.data.fuelLevel = 0
+                event.trigger("Ashfall:registerReference", { reference = e.reference })
+            end,
+        },
+        {
+            id = "bushcraft:ashfall_quern_01",
+            craftableId = "ashfall_quern_01",
+            description = "Turn the wooden handle to grind five wickwheat into one measure of flour.",
+            materials = {
+                { material = "stone", count = 2 },
+                { material = "wood", count = 1 },
+                { material = "fibre", count = 2 },
+            },
+            category = this.categories.structures,
+            timeTaken = CRAFT_TIMES.medium,
+            -- The framework intercepts native activation of player-built stations.
+            craftedOnly = true,
+            activateCallback = function(_, e)
+                require("mer.ashfall.clay.Baking").activateQuern(e.reference)
+                return true
+            end,
+        },
+        {
             id = "bushcraft:ashfall_spin_wheel_01",
             craftableId = "ashfall_spin_wheel_01",
             description = "A spinning wheel for molding clay.",
@@ -898,6 +938,21 @@ local bushCraftingRecipes = {
             timeTaken = CRAFT_TIMES.medium,
             additionalMenuOptions = PotteryWheel.buttons,
             previewHeight = 10,
+        },
+        {
+            id = "bushcraft:ashfall_drying_shelves",
+            craftableId = "ashfall_drying_shelves",
+            description = "Three shelves under a thatched roof. Place damp pottery on them to dry out of the rain.",
+            materials = {
+                { material = "wood", count = 10 },
+                { material = "straw", count = 6 },
+            },
+            category = this.categories.structures,
+            soundType = "wood",
+            customRequirements = {
+                this.customRequirements.wildernessOnly,
+            },
+            timeTaken = CRAFT_TIMES.medium,
         },
         {
             id = "bushcraft:ashfall_bellows_01",
@@ -927,27 +982,6 @@ local bushCraftingRecipes = {
             },
             category = this.categories.structures,
             soundType = "fabric",
-            timeTaken = CRAFT_TIMES.medium,
-        },
-        {
-            id = "bushcraft:ashfall_brick_shed",
-            craftableId = "ashfall_brick_shed",
-            description = itemDescriptions.ashfall_brick_shed,
-            materials = {
-                { material = "wood", count = 14 },
-                { material = "straw", count = 12 }
-            },
-            category = this.categories.structures,
-            soundType = "wood",
-            customRequirements = {
-                this.customRequirements.wildernessOnly
-            },
-            additionalMenuOptions = {
-                BrickShed.buttons.craft,
-                BrickShed.buttons.addBricks,
-                BrickShed.buttons.takeBricks,
-            },
-            destroyCallback = BrickShed.destroyCallback,
             timeTaken = CRAFT_TIMES.medium,
         },
 
@@ -1245,7 +1279,7 @@ local bushCraftingRecipes = {
         {
             id = "bushcraft:ashfall_basket_01",
             craftableId = "ashfall_basket_01",
-            description = "A small woven basket.",
+            description = "A large woven basket that can be placed on the ground and used as storage.",
             materials = {
                 { material = "straw", count = 8 },
                 { material = "rope", count = 1 }
@@ -1255,6 +1289,17 @@ local bushCraftingRecipes = {
             additionalMenuOptions = {
                 this.menuOptions.rename
             },
+            timeTaken = CRAFT_TIMES.small,
+        },
+        {
+            id = "bushcraft:misc_de_basket_01",
+            craftableId = "misc_de_basket_01",
+            description = "A small woven basket for decoration.",
+            materials = {
+                { material = "straw", count = 6 },
+            },
+            category = this.categories.furniture,
+            soundType = "straw",
             timeTaken = CRAFT_TIMES.small,
         },
         {
@@ -2108,6 +2153,27 @@ local workbenchRecipes = {
 }
 
 this.deprecated = {
+    {
+        id = "bushcraft:ashfall_brick_shed",
+        craftableId = "ashfall_brick_shed",
+        description = itemDescriptions.ashfall_brick_shed,
+        materials = {
+            { material = "wood", count = 14 },
+            { material = "straw", count = 12 }
+        },
+        category = this.categories.structures,
+        soundType = "wood",
+        customRequirements = {
+            this.customRequirements.wildernessOnly
+        },
+        additionalMenuOptions = {
+            BrickShed.buttons.craft,
+            BrickShed.buttons.addBricks,
+            BrickShed.buttons.takeBricks,
+        },
+        destroyCallback = BrickShed.destroyCallback,
+        timeTaken = CRAFT_TIMES.medium,
+    },
     {
         id = "bushcraft:ab_ex_descaffold01",
         craftableId = "ab_ex_descaffold01",
