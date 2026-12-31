@@ -23,6 +23,7 @@ local FiredPottery = {
 
 ---@class Ashfall.FiredPotteryData
 ---@field cracked boolean? Whether the pottery is cracked
+---@field crackVariant string? Persistent decal selected on the first crack
 ---@field quality number? (optional) Copied from unfired pottery on successful firing.
 ---@field tempered boolean? (optional) Copied from unfired pottery on successful firing.
 ---@field decorationId string? (optional) The ID of the decoration applied to this pottery.
@@ -344,7 +345,7 @@ local function firedDecals(data)
     end
     -- As on a fresh impact, the cracks must render above the finish.
     if data.cracked then
-        table.insert(decals, PotteryDecals.get("cracks"))
+        table.insert(decals, PotteryDecals.getCrackDecal(data.crackVariant))
     end
     return decals
 end

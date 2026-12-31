@@ -30,7 +30,7 @@ return {
     ---@param reference tes3reference
     enableRequirements = function(reference)
         local liquidContainer = LiquidContainer.createFromReference(reference)
-        if not liquidContainer then return false end
+        if not liquidContainer or liquidContainer:requiresTeaServing() then return false end
         if not liquidContainer:isBoiling() then
             return true
         end
@@ -38,9 +38,13 @@ return {
         local isCookingPot = CampfireUtil.refIsCookingPot(reference)
         return not (isKettle or isCookingPot)
     end,
-    tooltipDisabled = {
-        text = "It is too hot to drink. Wait for it to cool down or transfer to a smaller vessel first."
-    },
+    tooltipDisabled = function(reference)
+        local liquidContainer = LiquidContainer.createFromReference(reference)
+        if liquidContainer and liquidContainer:requiresTeaServing() then
+            return { text = common.messages.serveBeforeDrinkingTea }
+        end
+        return { text = "It is too hot to drink. Wait for it to cool down or transfer to a smaller vessel first." }
+    end,
     ---@param reference tes3reference
     callback = function(reference)
 
@@ -61,6 +65,7 @@ return {
                 logger:error("Could not create liquid container from reference %s", reference.id)
                 return
             end
+            if liquidContainer:requiresTeaServing() then return end
 
             local teaType = liquidContainer:isBrewedTea() and liquidContainer.waterType
             local heat = liquidContainer.waterHeat

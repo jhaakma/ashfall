@@ -660,13 +660,16 @@ local function openFlour(ref)
     }
 end
 
+local function millingActionText()
+    return string.format("Mill Flour (%d/%d Wickwheat)", config.grainPerFlour, Ingredients.getCount(config.grain))
+end
+
 function Baking.openQuern(ref)
     if finishMilling then return end
     local handle = tes3.makeSafeObjectHandle(ref)
-    local grainCount = Ingredients.getCount(config.grain)
     local buttons = {
         {
-            text = string.format("Mill Flour (%d/%d Wickwheat)", config.grainPerFlour, grainCount),
+            text = millingActionText(),
             enableRequirements = function()
                 return handle:valid() and outlet(handle:getObject()) ~= nil and has(config.grain, config.grainPerFlour)
             end,
@@ -794,8 +797,7 @@ function Baking.onTooltip(e)
         if finishMilling then
             common.helper.addLabelToTooltip(e.tooltip, "Milling flour...")
         elseif lookingAtHandle(e.reference) then
-            local count = Ingredients.getCount(config.grain)
-            common.helper.addLabelToTooltip(e.tooltip, string.format("Mill: %d/%d wickwheat", count, config.grainPerFlour))
+            common.helper.addLabelToTooltip(e.tooltip, millingActionText())
         end
         return
     end

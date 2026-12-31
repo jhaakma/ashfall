@@ -44,6 +44,12 @@ interop.registerWaterContainers({
         waterMaxScale = 1.17,
         waterMaxHeight = 3.5,
     },
+    ashfall_clay_cup_hand = {
+        capacity = 25,
+        canReheat = true,
+        waterMaxScale = 1.17,
+        waterMaxHeight = 3.5,
+    },
     ashfall_clay_gob_01 = {
         capacity = 25,
         canReheat = true,
@@ -51,6 +57,12 @@ interop.registerWaterContainers({
         waterMaxHeight = 4.4,
     },
     ashfall_clay_bowl_01 = {
+        capacity = 60,
+        holdsStew = true,
+        waterMaxScale = 1.55,
+        waterMaxHeight = 4,
+    },
+    ashfall_clay_bowl_wheel = {
         capacity = 60,
         holdsStew = true,
         waterMaxScale = 1.55,

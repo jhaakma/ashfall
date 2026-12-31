@@ -117,6 +117,11 @@ function PotteryDecals:removeDecal(sceneNode)
     end
 end
 
+---Legacy cracked pieces have no variant and retain their original appearance.
+function PotteryDecals.getCrackDecal(variant)
+    return (type(variant) == "string" and PotteryDecals.get(variant)) or PotteryDecals.get("cracks")
+end
+
 ---Apply cracked decal (convenience wrapper for backwards compatibility)
 ---@param pottery tes3reference
 function PotteryDecals.applyCrackedDecal(pottery)

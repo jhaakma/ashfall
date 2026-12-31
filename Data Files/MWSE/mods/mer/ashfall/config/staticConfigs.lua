@@ -73,7 +73,9 @@ this.capacities = {
 ---@class Ashfall.waterContainerData
 ---@field capacity number How much liquid this container can hold
 ---@field holdsStew? boolean Whether this container can hold stewBuff
+---@field isTeapot? boolean Whether tea must be served before drinking
 ---@field canReheat? boolean Allows a drinking vessel to reheat on a fire without becoming a hanging utensil
+---@field serveWhenLoose? boolean Allows a cooking vessel to serve food when it is not attached to a fire
 ---@field emptyToPickUp? boolean Whether this container must be placed to fill and drained before pickup
 ---@field weight? number The weight override for this item
 ---@field value? number The value override for this item
@@ -396,6 +398,7 @@ this.utensils = {
     ashfall_kettle_08 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     --Redware
     ashfall_kettle_09 = {
@@ -406,20 +409,24 @@ this.utensils = {
     ashfall_teapot_clay_01 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
 
     --Tea Mod Teapots
     teamod_teapot_kb02 ={
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_q2 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_q6 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_q7 = {
         type = "kettle",
@@ -428,58 +435,72 @@ this.utensils = {
     teamod_teapot_qg = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_qgl = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st01 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st02 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st03 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st04 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st05 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st06 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st07 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st08 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st09 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st10 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st11 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st12 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     --Tea Mod Kettles
     teamod_kettle_st01 = {
@@ -526,6 +547,7 @@ this.utensils = {
         waterMaxHeight = 4,
         waterMaxScale = 1.8,
         holdsStew = true,
+        serveWhenLoose = true,
     },
     ashfall_pot1 = {
         type = "cookingPot",

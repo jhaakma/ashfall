@@ -25,6 +25,8 @@ local defaultPotteryRecipeValues = {
 ---@field brokenId? string The ID of the activator used when the pottery breaks
 ---@field firedItemId? string The item ID of the pottery item after firing
 ---@field iconOrientation? Ashfall.PotteryIconOrientation Rotation relative to the icon camera
+---@field previewPitchOffset? number Additional shaping-menu preview tilt in degrees
+---@field largeCracks? boolean Use the larger fracture patterns for this vessel
 ---@field maxSteepness? number Placement slope limit in radians for the raw and fired items. Zero keeps them upright.
 ---@field isBasic? boolean If true, fired items skip FiredPottery data (no cracks/decoration/damage); heat data may be kept only until pickup
 ---@field clayAmount number (Default: 1) The amount of clay required to shape the pottery item

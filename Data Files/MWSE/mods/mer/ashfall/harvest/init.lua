@@ -115,6 +115,10 @@ event.register("loaded", function()
     }
 end)
 
+event.register("cellChanged", function()
+    DestructionManager.updateDisabledHarvestables(true)
+end)
+
 --- Clear any data added when an item was felled from a tree.
 ---@param e activateEventData
 event.register("activate", function(e)

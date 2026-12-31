@@ -1,5 +1,6 @@
 local common = require ("mer.ashfall.common.common")
 local stewer = require("mer.ashfall.camping.stewerController")
+local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
 local foodConfig = common.staticConfigs.foodConfig
 return {
     text = function(campfire)
@@ -15,11 +16,15 @@ return {
             reference.data.stewProgress == 100
         )
     end,
-    enableRequirements = stewer.canEatStew,
-    tooltipDisabled = {
-        text = "You are full."
-    },
+    enableRequirements = function(reference)
+        return not LiquidContainer.requiresServingFromReference(reference) and stewer.canEatStew()
+    end,
+    tooltipDisabled = function(reference)
+        return { text = LiquidContainer.requiresServingFromReference(reference)
+            and common.messages.serveBeforeEating or "You are full." }
+    end,
     callback = function(reference)
+        if LiquidContainer.requiresServingFromReference(reference) then return end
         event.trigger("Ashfall:eatStew", { data = reference.data})
         event.trigger("Ashfall:UpdateAttachNodes", { reference = reference})
     end

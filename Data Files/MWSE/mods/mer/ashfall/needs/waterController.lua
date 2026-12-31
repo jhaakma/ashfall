@@ -182,23 +182,19 @@ event.register("Ashfall:ActivateButtonPressed", checkDrinkRain )
 
 
 --Player activates a bottle with water in it
-local function doDrinkWater(bottleData)
-    local serving = config.enableThirst and math.min(100, thirst:getValue()) or common.staticConfigs.DEFAULT_DRINK_AMOUNT
-    local thisSipSize = math.min(serving, bottleData.waterAmount)
+local function doDrinkWater(source)
+    if source:requiresTeaServing() then return end
 
-    local amountDrank = thirstController.drinkAmount{amount = thisSipSize, waterType = bottleData.waterType}
+    local serving = config.enableThirst and math.min(100, thirst:getValue()) or common.staticConfigs.DEFAULT_DRINK_AMOUNT
+    local thisSipSize = math.min(serving, source.waterAmount)
+
+    local amountDrank = thirstController.drinkAmount{amount = thisSipSize, waterType = source.waterType}
     amountDrank = math.min(thisSipSize, amountDrank)
-    local isTea = teaConfig.teaTypes[bottleData.waterType]
-    local teaIsBrewed = bottleData.teaProgress and bottleData.teaProgress >= 100
-    if amountDrank > 0 and isTea and teaIsBrewed then
-        event.trigger("Ashfall:DrinkTea", { teaType = bottleData.waterType, amountDrank = amountDrank, heat = bottleData.waterHeat})
+    if amountDrank > 0 and source:isBrewedTea() then
+        event.trigger("Ashfall:DrinkTea", { teaType = source.waterType, amountDrank = amountDrank, heat = source.data.waterHeat})
     end
-    --Reduce liquid in bottleData
-    local liquidContainer = LiquidContainer.createFromData(bottleData)
-    if liquidContainer then
-        liquidContainer:setPlaySound(false)
-        liquidContainer:reduce(amountDrank)
-    end
+    source:setPlaySound(false)
+    source:reduce(amountDrank)
 end
 
 local function getIsPotion(e)
@@ -232,9 +228,9 @@ local function drinkFromContainer(e)
 
         local doPrompt
         if isStew then
-            doPrompt = hungerFull and thirstFull
+            doPrompt = source.requiresServing or (hungerFull and thirstFull)
         else
-            doPrompt = thirstFull
+            doPrompt = source:requiresTeaServing() or thirstFull
         end
         if tes3.worldController.inputController:isKeyDown(config.modifierHotKey.keyCode) then
             doPrompt = true
@@ -256,8 +252,13 @@ local function drinkFromContainer(e)
                         showRequirements = function()
                             return source:getLiquidType() ~= "stew"
                         end,
+                        enableRequirements = function()
+                            return not source:requiresTeaServing()
+                        end,
+                        ---@diagnostic disable-next-line
+                        tooltipDisabled = { text = common.messages.serveBeforeDrinkingTea },
                         callback = function()
-                            doDrinkWater(e.itemData.data)
+                            doDrinkWater(source)
                         end
                     },
                     {
@@ -266,13 +267,15 @@ local function drinkFromContainer(e)
                             return source:getLiquidType() == "stew"
                         end,
                         enableRequirements = function()
-                            return source:isCookedStew()
+                            return not source.requiresServing and source:isCookedStew()
                         end,
                         ---@diagnostic disable-next-line
                         tooltipDisabled = {
-                            text = "You must finish cooking the stew."
+                            text = source.requiresServing and common.messages.serveBeforeEating
+                                or "You must finish cooking the stew."
                         },
                         callback = function()
+                            if source.requiresServing then return end
                             event.trigger("Ashfall:eatStew", { data = e.itemData.data})
                         end
                     },
@@ -325,7 +328,7 @@ local function drinkFromContainer(e)
             if e.itemData.data.stewLevels then
                 event.trigger("Ashfall:eatStew", { data = e.itemData.data})
             else
-                doDrinkWater(e.itemData.data)
+                doDrinkWater(source)
             end
         end
     end

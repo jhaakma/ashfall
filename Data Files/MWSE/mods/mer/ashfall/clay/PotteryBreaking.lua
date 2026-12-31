@@ -10,6 +10,9 @@ local PotteryBreaking = {
     POTTERY_COLLECTED = 4,
 }
 
+local crackVariants = { "cracks", "crack-branch", "crack-rim", "crack-crossgrain", "crack-fork" }
+local largeCrackVariants = { "crack-wide-branch", "crack-wide-split", "crack-wide-rimfall", "crack-wide-shear" }
+
 ---Crack a pottery item, setting cracked status and applying visual effects
 ---@param reference tes3reference The pottery reference to crack
 ---@param data table The pottery data containing cracked status
@@ -23,6 +26,10 @@ function PotteryBreaking.crackPottery(reference, data, shouldNotifyPlayer)
         logger:warn("PotteryBreaking.crackPottery() called but pottery is already cracked")
         return
     end
+    local id = reference.baseObject.id
+    local recipe = PotteryRecipe.getRecipeByRawItemId(id) or PotteryRecipe.getRecipeByFiredItemId(id)
+    local variants = recipe and recipe.largeCracks and largeCrackVariants or crackVariants
+    data.crackVariant = variants[math.random(#variants)]
     data.cracked = true
     logger:trace("PotteryBreaking.crackPottery() called - pottery has cracked")
 
@@ -46,7 +53,7 @@ function PotteryBreaking.setDecals(reference, data)
 
     if data.cracked then
         logger:debug("Applying cracked decal to pottery: %s", reference.id)
-        local cracks = PotteryDecals.get("cracks")
+        local cracks = PotteryDecals.getCrackDecal(data.crackVariant)
         if cracks then
             cracks:applyDecal(reference.sceneNode)
         end
@@ -77,10 +84,13 @@ function PotteryBreaking.breakPottery(e)
             cell = reference.cell,
             scale = reference.scale,
         }, "Could not place broken pottery")
-        if e.decals then
-            for _, decal in ipairs(e.decals) do
-                decal:applyDecal(brokenActivator.sceneNode)
-            end
+        local decalIds = {}
+        for _, decal in ipairs(e.decals or {}) do
+            decal:applyDecal(brokenActivator.sceneNode)
+            decalIds[#decalIds + 1] = decal.id
+        end
+        if brokenActivator.supportsLuaData and #decalIds > 0 then
+            brokenActivator.data.ashfallBrokenPotteryDecals = decalIds
         end
         brokenActivator.hasNoCollision = true
         tes3.playAnimation{
@@ -106,6 +116,18 @@ end
 ---@return boolean
 function PotteryBreaking.isBrokenActivator(ref)
     return PotteryRecipe.registeredBrokenActivators[ref.baseObject.id:lower()] ~= nil
+end
+
+function PotteryBreaking.onBrokenReferenceActivated(e)
+    local reference = e.reference
+    if not reference.supportsLuaData or not PotteryBreaking.isBrokenActivator(reference) then return end
+    local itemData = reference.itemData
+    local ids = itemData and itemData.data.ashfallBrokenPotteryDecals
+    if not ids then return end
+    for _, id in ipairs(ids) do
+        local decal = PotteryDecals.get(id)
+        if decal then decal:applyDecal(reference.sceneNode) end
+    end
 end
 
 ---Handle activation of broken pottery activators
@@ -167,6 +189,7 @@ function PotteryBreaking.onHit(target)
 end
 
 function PotteryBreaking.initialise()
+    event.register("referenceActivated", PotteryBreaking.onBrokenReferenceActivated)
     event.register(tes3.event.attackHit, function(e)
         if e.reference == tes3.player then
             PotteryBreaking.onHit(tes3.getPlayerTarget())

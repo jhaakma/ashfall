@@ -1,6 +1,7 @@
 local common = require ("mer.ashfall.common.common")
 local logger = common.createLogger("removeUtensil")
 local HangingUtensil = require("mer.ashfall.camping.campfire.HangingUtensil")
+local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
 
 local function isStaticCampfire(campfire)
     return campfire.data.dynamicConfig and campfire.data.dynamicConfig[campfire.data.utensil] == "static"
@@ -25,8 +26,11 @@ return  {
             return  reference.data.utensilId ~= nil
         end
     end,
+    enableRequirements = function(reference)
+        return not LiquidContainer.isPickupBlockedByWater(reference)
+    end,
     tooltipDisabled = {
-        text = "Cannot remove while stew or tea is in progress."
+        text = "Empty the cooking pot before removing it."
     },
     tooltip = function()
         return common.helper.showHint(string.format(

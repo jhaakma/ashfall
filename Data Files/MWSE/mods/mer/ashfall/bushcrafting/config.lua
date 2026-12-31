@@ -12,6 +12,7 @@ local Planter = require("mer.ashfall.items.planter.Planter")
 local planterConfig = require("mer.ashfall.items.planter.config")
 local Material = require("CraftingFramework").Material
 local PotteryWheel = require("mer.ashfall.clay.PotteryWheel")
+local RawClay = require("mer.ashfall.clay.RawClay")
 local config = require("mer.ashfall.config").config
 local FeatureFlags = require("mer.ashfall.bushcrafting.featureFlags")
 local common = require("mer.ashfall.common.common")
@@ -221,6 +222,11 @@ this.menuOptions = {
 
 ---@type CraftingFramework.Material.data[]
 this.materials = {
+    {
+        id = RawClay.rawClayId,
+        name = "Raw Clay",
+        ids = { RawClay.rawClayId },
+    },
     {
         id = "sack",
         name = "Empty Sack",

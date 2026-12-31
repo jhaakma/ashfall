@@ -118,6 +118,17 @@ clayConfig.potteryRecipes = {
         difficulty = 10,
         canDecorate = true
     },
+    {
+        name = "Bowl",
+        id = "ashfall_raw_bowl_wheel",
+        brokenId = "ashfall_bowl_break_wheel",
+        firedItemId = "ashfall_clay_bowl_wheel",
+        clayAmount = 1,
+        animationMesh = "ashfall\\clay\\bowl_wheel_a.nif",
+        craftingMethod = "wheel",
+        difficulty = 10,
+        canDecorate = true,
+    },
     --goblet
     {
         name = "Goblet",
@@ -157,6 +168,7 @@ clayConfig.potteryRecipes = {
     --Large
     {
         name = "Water Jug",
+        largeCracks = true,
         id = "ashfall_raw_jug_01",
         firedItemId = "ashfall_clay_jug_01",
         brokenId = "ashfall_jug_break_01",
@@ -168,6 +180,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Cooking Pot",
+        largeCracks = true,
         id = "ashfall_pot1_raw",
         firedItemId = "ashfall_pot1",
         brokenId = "ashfall_pot1_break",
@@ -179,13 +192,14 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Teapot",
+        largeCracks = true,
         iconOrientation = { x = -20, z = 4 },
         id = "ashfall_teapot_raw_01",
         firedItemId = "ashfall_teapot_clay_01",
         brokenId = "ashfall_teapot_break_01",
         rawBrokenId = "ashfall_teapot_rawbreak_01",
         clayAmount = 2,
-        animationMesh = "ashfall\\clay\\teapot_a.nif",
+        animationMesh = "ashfall\\clay\\teapot2_a.nif",
         craftingMethod = "wheel",
         difficulty = 30,
         canDecorate = true,
@@ -193,6 +207,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Amphora",
+        largeCracks = true,
         iconOrientation = { z = 0 },
         id = "ashfall_amphora_raw_01",
         firedItemId = "ashfall_amphora_clay_01",
@@ -212,6 +227,16 @@ clayConfig.potteryRecipes = {
         id = "ashfall_raw_bowl_01",
         firedItemId = "ashfall_clay_bowl_01",
         brokenId = "ashfall_bowl_break_01",
+        clayAmount = 1,
+        craftingMethod = "hand",
+        difficulty = 10,
+        canDecorate = true,
+    },
+    {
+        name = "Cup",
+        id = "ashfall_raw_cup_hand",
+        firedItemId = "ashfall_clay_cup_hand",
+        brokenId = "ashfall_cup_break_hand",
         clayAmount = 1,
         craftingMethod = "hand",
         difficulty = 10,
@@ -243,6 +268,7 @@ clayConfig.potteryRecipes = {
     {
         name = "Brick Mould",
         iconOrientation = { x = -52, y = 0, z = -46 },
+        previewPitchOffset = -15,
         id = "ashfall_brick_mold_raw",
         firedItemId = "ashfall_brick_mold_fired",
         brokenId = "ashfall_brmold_break",
@@ -307,6 +333,14 @@ clayConfig.potteryDecals = {
         texturePath = "textures\\Ashfall\\clay\\cracks.dds",
         uvIndex = 1,
     },
+    { id = "crack-branch", texturePath = "textures\\Ashfall\\clay\\crack-branch.dds", uvIndex = 1 },
+    { id = "crack-rim", texturePath = "textures\\Ashfall\\clay\\crack-rim.dds", uvIndex = 1 },
+    { id = "crack-crossgrain", texturePath = "textures\\Ashfall\\clay\\crack-crossgrain.dds", uvIndex = 1 },
+    { id = "crack-fork", texturePath = "textures\\Ashfall\\clay\\crack-fork.dds", uvIndex = 1 },
+    { id = "crack-wide-branch", texturePath = "textures\\Ashfall\\clay\\crack-wide-branch.dds", uvIndex = 1 },
+    { id = "crack-wide-split", texturePath = "textures\\Ashfall\\clay\\crack-wide-split.dds", uvIndex = 1 },
+    { id = "crack-wide-rimfall", texturePath = "textures\\Ashfall\\clay\\crack-wide-rimfall.dds", uvIndex = 1 },
+    { id = "crack-wide-shear", texturePath = "textures\\Ashfall\\clay\\crack-wide-shear.dds", uvIndex = 1 },
 }
 
 ---@type Ashfall.Clay.DecorationData[]
@@ -329,7 +363,7 @@ clayConfig.decorations = {
     {
         id = "charcoalslip2",
         name = "Charcoal Slip 2",
-        description = "Broad branching marks rubbed pale on a dark charcoal slip.",
+        description = "Pale chevrons and short strokes rubbed onto a dark charcoal slip.",
         textures = {
             raw = "textures\\Ashfall\\clay\\charcoal-slip-2_r.dds",
             fired = "textures\\Ashfall\\clay\\charcoal-slip-2_f.dds",
@@ -412,6 +446,42 @@ clayConfig.decorations = {
         ingredients = {
             ingred_scales_01 = 1,
         }
+    },
+    {
+        id = "heatherimprint",
+        name = "Heather Imprint",
+        description = "Small heather bells pressed into the clay.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\heather-imprint_r.dds",
+            fired = "textures\\Ashfall\\clay\\heather-imprint_f.dds",
+        },
+        skillRequirement = 15,
+        firingStage = "firing",
+        ingredients = { ingred_heather_01 = 1 },
+    },
+    {
+        id = "goldkanetimprint",
+        name = "Golden Kanet Imprint",
+        description = "Rounded golden kanet petals pressed into the clay.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\gold-kanet-imprint_r.dds",
+            fired = "textures\\Ashfall\\clay\\gold-kanet-imprint_f.dds",
+        },
+        skillRequirement = 15,
+        firingStage = "firing",
+        ingredients = { ingred_gold_kanet_01 = 1 },
+    },
+    {
+        id = "stoneflowerimprint",
+        name = "Stoneflower Imprint",
+        description = "Pointed stoneflower petals pressed into the clay.",
+        textures = {
+            raw = "textures\\Ashfall\\clay\\stoneflower-imprint_r.dds",
+            fired = "textures\\Ashfall\\clay\\stoneflower-imprint_f.dds",
+        },
+        skillRequirement = 15,
+        firingStage = "firing",
+        ingredients = { ingred_stoneflower_petals_01 = 1 },
     },
     {
         id = "ashwash",

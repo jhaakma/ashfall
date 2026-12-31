@@ -51,6 +51,8 @@ local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 ---@field ladle boolean A ladle is attached to the cooking pot
 ---@field capacity number Maximum water capacity of container
 ---@field holdsStew boolean Flag whether container is able to hold stew. If it can hold stew, it can't hold tea.
+---@field isTeapot boolean Whether tea must be served before drinking
+---@field requiresServing boolean Whether stew must be transferred before eating
 ---@field emptyToPickUp boolean Whether the container must be placed before filling.
 ---@field doPlaySound boolean *Default*: `true`. Flag whether to play a sound when adding water to the container
 local LiquidContainer = {}
@@ -97,21 +99,29 @@ local meta = {
     end,
 }
 
----@class LiquidContainer.BottleData
----@field capacity number
----@field holdsStew boolean
-
 ---@class LiquidContainer.ConstructorData
 ---@field id string
 ---@field dataHolder table
 ---@field reference? tes3reference
----@field bottleData? table
+---@field bottleData? Ashfall.waterContainerData
 
 ---@param dataHolder tes3reference | tes3itemData | nil
 local function dataHolderIsValid(dataHolder)
     return dataHolder == nil
     or dataHolder.supportsLuaData
     or not (dataHolder.count and dataHolder.count > 1)
+end
+
+local function requiresServing(bottleData, data)
+    return (data and data.utensil == "cookingPot")
+        or (bottleData ~= nil and bottleData.type == "cookingPot" and not bottleData.serveWhenLoose)
+end
+
+function LiquidContainer.requiresServingFromReference(reference)
+    if not reference.supportsLuaData then return false end
+    local data = reference.data
+    local id = data.utensilId or reference.baseObject.id
+    return requiresServing(common.staticConfigs.bottleList[id:lower()], data)
 end
 
 
@@ -136,7 +146,9 @@ function LiquidContainer.new(e)
         liquidContainer.data = dataHolder and dataHolder.data or {}
         liquidContainer.capacity = bottleData.capacity
         liquidContainer.holdsStew = bottleData.holdsStew == true
-        liquidContainer.emptyToPickUp = bottleData.emptyToPickUp == true
+        liquidContainer.isTeapot = bottleData.isTeapot == true
+        liquidContainer.requiresServing = requiresServing(bottleData, liquidContainer.data)
+        liquidContainer.emptyToPickUp = bottleData.emptyToPickUp == true or liquidContainer.requiresServing
         liquidContainer.reference = reference
         liquidContainer.itemId = id
         liquidContainer.doPlaySound = true
@@ -150,9 +162,10 @@ end
 ---@param reference tes3reference
 ---@return boolean
 function LiquidContainer.isPickupBlockedByWater(reference)
+    if not reference.supportsLuaData or (reference.data.waterAmount or 0) <= 0 then return false end
     local bottleData = common.staticConfigs.bottleList[reference.baseObject.id:lower()]
-    return bottleData ~= nil and bottleData.emptyToPickUp == true
-        and reference.supportsLuaData and (reference.data.waterAmount or 0) > 0
+    return LiquidContainer.requiresServingFromReference(reference)
+        or (bottleData ~= nil and bottleData.emptyToPickUp == true)
 end
 
 function LiquidContainer:isFillLocationValid()
@@ -564,6 +577,10 @@ end
 
 function LiquidContainer:isBrewedTea()
     return self:isTea() and self.teaProgress >= 100
+end
+
+function LiquidContainer:requiresTeaServing()
+    return self.isTeapot and self:isTea() and self:hasWater()
 end
 
 function LiquidContainer:isBoiling()

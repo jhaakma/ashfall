@@ -19,5 +19,7 @@ return {
 
 
     --DisabledTooltips
-    noContainersToFill = "You have no containers to fill"
+    noContainersToFill = "You have no containers to fill",
+    serveBeforeEating = "Use Fill Container to serve this food into a suitable vessel, such as a bowl.",
+    serveBeforeDrinkingTea = "Use Fill Container to pour the tea into a drinking vessel, such as a cup."
 }

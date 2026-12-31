@@ -23,7 +23,7 @@ local function getDecals(raw, data)
         table.insert(decals, raw and decoration:getRawDecal() or decoration:getFiredDecal())
     end
     if piece.cracked then
-        table.insert(decals, Decals.get("cracks"))
+        table.insert(decals, Decals.getCrackDecal(piece.crackVariant))
     end
     return decals
 end

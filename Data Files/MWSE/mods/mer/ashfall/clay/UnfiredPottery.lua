@@ -58,6 +58,7 @@ UnfiredPottery.DAMPNESS_STATES = {
 ---@field firingHoursRemaining number? The number of in-game hours remaining to complete firing
 ---@field lastFiredTimestamp number? The simulation timestamp when the item was last processed for firing
 ---@field cracked boolean? Whether the pottery is cracked
+---@field crackVariant string? Persistent decal selected on the first crack
 ---@field broken boolean? Whether the pottery is broken. This should only be true during breaking animation, as it gets deleted right after
 ---@field quality number? A value from 0.0 (terrible) to 1.0 (perfect) representing the quality of the pottery item
 ---@field thermalStressAccumulated number? Accumulated thermal stress from 0.0 (none) to 1.0 (extreme), increases break chance
@@ -507,6 +508,9 @@ function UnfiredPottery:breakPottery()
     if decoration then
         table.insert(decals, decoration:getFiredDecal())
     end
+    if self.data.cracked then
+        table.insert(decals, PotteryDecals.getCrackDecal(self.data.crackVariant))
+    end
 
     local recipe = self:getRecipe()
     local shouldNotifyPlayer = self:shouldNotifyPlayer()
@@ -565,6 +569,7 @@ function UnfiredPottery:completeFiring(heatSource, completionOffsetHours)
         firedPottery.data.tempered = Temper.isTempered{ reference = self.reference } or nil
         firedPottery.data.decorationId = self.data.decorationId
         firedPottery.data.cracked = wasCracked
+        firedPottery.data.crackVariant = wasCracked and self.data.crackVariant or nil
         firedPottery:clearDataIfEmpty()
     end
 
@@ -792,7 +797,8 @@ function UnfiredPottery:decorate(decorationId)
         self.data.decorationId = decorationId
         common.skills.pottery:exercise(decoration.skillRequirement * action.practiceMultiplier)
         if self.data.cracked then
-            PotteryDecals.get("cracks"):removeDecal(self.reference.sceneNode)
+            local cracks = PotteryDecals.getCrackDecal(self.data.crackVariant)
+            if cracks then cracks:removeDecal(self.reference.sceneNode) end
         end
         self:updateVisuals()
     end)

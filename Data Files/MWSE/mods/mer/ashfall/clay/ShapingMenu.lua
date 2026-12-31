@@ -25,6 +25,7 @@ Layout:
 local ShapingMenu = {}
 
 local common = require("mer.ashfall.common.common")
+local CraftingFramework = require("CraftingFramework")
 local logger = common.createLogger("ShapingMenu")
 local Decals = require("mer.ashfall.clay.Visuals.PotteryDecals")
 local RawClay = require("mer.ashfall.clay.RawClay")
@@ -37,6 +38,7 @@ local PreviewPane = require("CraftingFramework.components.PreviewPane")
 ---@class Ashfall.Clay.ShapingMenu.elements
 ---@field menu tes3uiElement
 ---@field shapeList tes3uiElement
+---@field shapeButtons table<string, tes3uiElement>
 ---@field preview tes3uiElement
 ---@field requirementsStats tes3uiElement
 ---@field confirmButton tes3uiElement
@@ -63,8 +65,10 @@ function ShapingMenu:new(e)
     logger:debug("ShapingMenu:new() called")
 
     local recipeDict = {}
+    local methods = {}
     for _, recipe in ipairs(e.recipes) do
         recipeDict[recipe.id] = recipe
+        methods[recipe.craftingMethod] = true
     end
 
     table.sort(e.recipes, function(a, b)
@@ -82,6 +86,7 @@ function ShapingMenu:new(e)
         clayAmount = e.clayAmount,
         hasTemper = e.hasTemper,
         wheel = e.wheel,
+        shapeMethod = e.wheel and methods.hand and methods.wheel and "wheel" or nil,
         wheelHandle = e.wheel and tes3.makeSafeObjectHandle(e.wheel.reference),
     }
     setmetatable(obj, self)
@@ -94,10 +99,12 @@ end
 function ShapingMenu:show()
 
     for _, recipe in ipairs(self.recipes) do
-        self.results.selectedShapeId = self.results.selectedShapeId or recipe.id
-        if recipe.clayAmount == self.clayAmount then
-            self.results.selectedShapeId = recipe.id
-            break
+        if not self.shapeMethod or recipe.craftingMethod == self.shapeMethod then
+            self.results.selectedShapeId = self.results.selectedShapeId or recipe.id
+            if recipe.clayAmount == self.clayAmount then
+                self.results.selectedShapeId = recipe.id
+                break
+            end
         end
     end
     local menu = self:createMenu()
@@ -133,7 +140,7 @@ function ShapingMenu:show()
     rowThree.widthProportional = 1.0
 
 
-    -- Buttons on the right side of bottom row
+    -- Right-align both buttons so a longer Shape label grows toward the left.
     local buttonContainer = rowThree:createBlock()
     buttonContainer.widthProportional = 1.0
     buttonContainer.autoHeight = true
@@ -143,6 +150,38 @@ function ShapingMenu:show()
     self:createCancelButton(buttonContainer)
 
     self:update()
+end
+
+function ShapingMenu:createShapeTabs(column)
+    local row = self:createRow(column)
+    local tabs = {}
+    for _, method in ipairs({ "hand", "wheel" }) do
+        local tab = row:createTextSelect{
+            id = "Ashfall:PotteryShapeTab_" .. method,
+            text = method == "hand" and "Hand" or "Wheel",
+        }
+        tab.borderRight = 12
+        tab.widget.state = method == self.shapeMethod and tes3.uiState.active or tes3.uiState.normal
+        tab:register("mouseClick", function()
+            if method == self.shapeMethod then return end
+            tabs[self.shapeMethod].widget.state = tes3.uiState.normal
+            tab.widget.state = tes3.uiState.active
+            self.shapeMethod = method
+            self.results.selectedShapeId = nil
+            for _, recipe in ipairs(self.recipes) do
+                local visible = recipe.craftingMethod == method
+                self.elements.shapeButtons[recipe.id].visible = visible
+                if visible then
+                    self.results.selectedShapeId = self.results.selectedShapeId or recipe.id
+                end
+            end
+            local scroll = self.elements.shapeList.widget
+            scroll.positionY = 0
+            self:update()
+            scroll:contentsChanged()
+        end)
+        tabs[method] = tab
+    end
 end
 
 function ShapingMenu:createWheelControls(column)
@@ -213,6 +252,7 @@ function ShapingMenu:updateWheelClay()
         button.visible = canUseTempered and canUseRaw
         button.text = self.hasTemper and "Use Raw Clay" or "Use Tempered Clay"
     end
+    return lots
 end
 
 function ShapingMenu:createCancelButton(row)
@@ -239,14 +279,17 @@ end
 
 function ShapingMenu:createConfirmButton(row)
     logger:debug("ShapingMenu:createConfirmButton() called")
-    local confirmButton = row:createButton{ id = "Ashfall:ShapingMenuConfirmButton", text = self.wheel and "Shape" or "Shape by Hand" }
+    local confirmButton = row:createButton{ id = "Ashfall:ShapingMenuConfirmButton", text = "Shape" }
+    confirmButton.autoWidth = true
     confirmButton:register("mouseClick", function()
         logger:debug("Confirm button clicked")
 
-        --Confirm both shape and clay type are selected
-        if not (self:checkRequirements()) then
-            logger:warn("Confirm button clicked but shape or clay type not selected, ignoring")
-            self:update()
+        -- Resolve current supplies before committing to the action the button showed.
+        CraftingFramework.MaterialStorage.clearNearbyMaterialsCache()
+        local lots = self:updateClaySelection()
+        local requirementsMet = self:checkRequirements(lots)
+        if not requirementsMet or confirmButton.text ~= self:getConfirmButtonText(requirementsMet) then
+            self:updateDisplay(lots, requirementsMet)
             return
         end
 
@@ -333,6 +376,7 @@ function ShapingMenu:createShapeList(column)
     shapeListBlock.paddingRight = 8
 
     self:createTitle(shapeListBlock, "Shapes")
+    if self.shapeMethod then self:createShapeTabs(shapeListBlock) end
 
     local shapeList = shapeListBlock:createVerticalScrollPane{ id = "Ashfall:PotteryShapeList" }
     shapeList.widthProportional = 1.0
@@ -340,14 +384,18 @@ function ShapingMenu:createShapeList(column)
     shapeList.maxHeight = 300
 
 
+    local shapeButtons = {}
     for _, recipe in ipairs(self.recipes) do
         local shapeButton = shapeList:createTextSelect{
              id = "Ashfall:PotteryShapeButton_" .. recipe.id,
              text = recipe.name
         }
+        shapeButtons[recipe.id] = shapeButton
+        shapeButton.visible = not self.shapeMethod or recipe.craftingMethod == self.shapeMethod
 
         -- All shapes can be previewed. Only confirmation spends clay.
         shapeButton:register("mouseClick", function()
+            if not shapeButton.visible then return end
             logger:debug("Selected shape: %s", recipe.id)
             self.results.selectedShapeId = recipe.id
             self:update()
@@ -356,6 +404,7 @@ function ShapingMenu:createShapeList(column)
 
 
     self.elements.shapeList = shapeList
+    self.elements.shapeButtons = shapeButtons
     return shapeList
 end
 
@@ -420,21 +469,44 @@ end
 -------------------
 
 
-function ShapingMenu:update()
-    logger:debug("ShapingMenu:update() called")
-
+function ShapingMenu:updateClaySelection()
     if self.wheel then
-        self:updateWheelClay()
-    elseif self.elements.addTemper then
+        return self:updateWheelClay()
+    end
+    if self.elements.addTemper then
         local recipe = self:getRecipe(self.results.selectedShapeId)
         self:updateTemperSelection(recipe, recipe ~= nil and recipe.clayAmount == self.clayAmount)
     end
-    self:updateConfirmButton()
+end
+
+function ShapingMenu:update()
+    logger:debug("ShapingMenu:update() called")
+    local lots = self:updateClaySelection()
+    self:updateDisplay(lots, self:checkRequirements(lots))
+end
+
+function ShapingMenu:updateDisplay(lots, requirementsMet)
+    self:updateConfirmButton(requirementsMet)
+    if lots then self:updateShapeButtons(lots, requirementsMet) end
     self:updateRequirementsStats()
     self:updatePreview()
     self.elements.menu:updateLayout()
 end
 
+function ShapingMenu:updateShapeButtons(lots, selectedRequirementsMet)
+    local wheelReady = self.wheelHandle:valid() and not self.wheel:isAnimating()
+    for _, recipe in ipairs(self.recipes) do
+        local canShape
+        if recipe.id == self.results.selectedShapeId then
+            canShape = selectedRequirementsMet
+        else
+            canShape = wheelReady and recipe:canCraft()
+                and (lots.rawCount >= recipe.clayAmount or lots.temperedCount >= recipe.clayAmount)
+        end
+        -- The disabled text color leaves the row selectable for its preview and requirements.
+        self.elements.shapeButtons[recipe.id].widget.state = canShape and tes3.uiState.normal or tes3.uiState.disabled
+    end
+end
 
 function ShapingMenu:updatePreview()
     if not self.previewPane then
@@ -475,13 +547,21 @@ function ShapingMenu:updatePreview()
     self.previewPane:updatePreview(previewData)
 
     local nifBlock = self.previewPane:getNifElement()
-    if (self.hasTemper or self.applyTemper) and nifBlock and nifBlock.sceneNode then
+    local node = nifBlock and nifBlock.sceneNode
+    if not node then return end
+    if self.hasTemper or self.applyTemper then
         local decals = Decals.get("temper")
-        if decals then decals:applyDecal(nifBlock.sceneNode) end
+        if decals then decals:applyDecal(node) end
+    end
+    if recipe.previewPitchOffset then
+        local pitch = tes3matrix33.new()
+        pitch:toRotationX(math.rad(recipe.previewPitchOffset))
+        node.rotation = pitch * node.rotation
+        self.previewPane:rotate(0)
     end
 end
 
-function ShapingMenu:checkRequirements()
+function ShapingMenu:checkRequirements(lots)
     --Check if both shape and clay type are selected
     if not self.results.selectedShapeId then
         return false
@@ -498,7 +578,7 @@ function ShapingMenu:checkRequirements()
     if self.wheel then
         if self.previewMissing and recipe.craftingMethod == "wheel" then return false end
         if not self.wheelHandle:valid() or self.wheel:isAnimating() then return false end
-        local lots = RawClay.getPlayerClayLots()
+        lots = lots or RawClay.getPlayerClayLots()
         local available = self.hasTemper and lots.temperedCount or lots.rawCount
         return available >= recipe.clayAmount and recipe:canCraft()
     end
@@ -583,7 +663,20 @@ function ShapingMenu:updateRequirementsStats()
 end
 
 
-function ShapingMenu:updateConfirmButton()
+function ShapingMenu:getConfirmButtonText(requirementsMet)
+    if not requirementsMet then return "Shape" end
+    local recipe = self:getRecipe(self.results.selectedShapeId)
+    local byHand = not self.wheel or recipe.craftingMethod == "hand"
+    if self.applyTemper then
+        return byHand and "Temper and Shape by Hand" or "Temper and Shape"
+    end
+    if self.hasTemper then
+        return byHand and "Shape Tempered Clay by Hand" or "Shape Tempered Clay"
+    end
+    return byHand and "Shape by Hand Without Temper" or "Shape Without Temper"
+end
+
+function ShapingMenu:updateConfirmButton(requirementsMet)
     logger:debug("ShapingMenu:updateConfirmButton() called")
     local confirmButton = self.elements.confirmButton
     if not confirmButton then
@@ -591,11 +684,7 @@ function ShapingMenu:updateConfirmButton()
         return
     end
 
-    local requirementsMet = self:checkRequirements()
-    if self.wheel then
-        local recipe = self:getRecipe(self.results.selectedShapeId)
-        confirmButton.text = recipe and recipe.craftingMethod == "hand" and "Shape by Hand" or "Shape"
-    end
+    confirmButton.text = self:getConfirmButtonText(requirementsMet)
     setButtonEnabled(confirmButton, requirementsMet)
 end
 

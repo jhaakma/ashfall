@@ -1,4 +1,5 @@
 local common = require("mer.ashfall.common.common")
+local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
 
 -- The fire owns the live contents until removal. Keep pottery metadata
 -- separate so the campfire itself never becomes a fired pottery item.
@@ -52,7 +53,7 @@ end
 function HangingUtensil.remove(campfire)
     local data = campfire.data
     local id = data.utensilId
-    if not id then return end
+    if not id or LiquidContainer.isPickupBlockedByWater(campfire) then return end
     local count, _, itemData = tes3.addItem{
         reference = tes3.player, item = id, count = 1, playSound = false, updateGUI = false,
     }
