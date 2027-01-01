@@ -1849,13 +1849,13 @@ suite:test("Pottery prices count craftsmanship, finish, damage and liquids separ
     local data = { Ashfall_FiredPottery = piece }
     suite:expect(price(data, 1, false)).toBe(72)
     piece.cracked = true
-    suite:expect(price(data, 1, false)).toBe(36)
+    suite:expect(price(data, 1, false)).toBe(18)
     data.waterType, data.waterAmount = "tea", 25
-    suite:expect(price(data, 1, false)).toBe(40)
+    suite:expect(price(data, 1, false)).toBe(22)
     data.waterAmount = 0
-    suite:expect(price(data, 1, false)).toBe(36)
+    suite:expect(price(data, 1, false)).toBe(18)
     data.waterAmount, data.waterType = 25, nil
-    suite:expect(price(data, 2, false)).toBe(74)
+    suite:expect(price(data, 2, false)).toBe(38)
 end)
 
 suite:test("High craftsmanship reduces thermal shock while older pottery retains its baseline", function()

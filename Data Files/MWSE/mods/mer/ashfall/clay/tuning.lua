@@ -24,7 +24,7 @@ return {
     value = {
         craftsmanshipBonus = 2,
         finishMarkup = 1.2,
-        crackedFactor = 0.5,
+        crackedFactor = 0.25,
     },
     iconOrientation = { x = -27, y = 0, z = -25 },
     decoration = { hoursPassed = 0.2, fadeSeconds = 2, practiceMultiplier = 0.5 },
