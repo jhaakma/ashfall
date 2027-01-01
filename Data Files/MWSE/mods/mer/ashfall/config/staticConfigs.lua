@@ -1,5 +1,6 @@
 --TODO fix all this
 local Activator = require("mer.ashfall.activators.Activator")
+local OilLampRecords = require("mer.ashfall.clay.OilLampRecords")
 --Required to register activators before ids get added later.
 --This is why it needs refactoring
 local activatorConfig = require("mer.ashfall.activators.config.activatorConfig")
@@ -72,11 +73,16 @@ this.capacities = {
 ---@class Ashfall.waterContainerData
 ---@field capacity number How much liquid this container can hold
 ---@field holdsStew? boolean Whether this container can hold stewBuff
+---@field isTeapot? boolean Whether tea must be served before drinking
+---@field canReheat? boolean Allows a drinking vessel to reheat on a fire without becoming a hanging utensil
+---@field serveWhenLoose? boolean Allows a cooking vessel to serve food when it is not attached to a fire
+---@field emptyToPickUp? boolean Whether this container must be placed to fill and drained before pickup
 ---@field weight? number The weight override for this item
 ---@field value? number The value override for this item
 ---@field type string? The type of utensil this is
 ---@field meshOverride? string The mesh override for this item
 ---@field waterMaxScale? number The max scale for the water mesh
+---@field waterScales? number[] Liquid surface scales at evenly spaced depths, from empty to full
 ---@field waterMaxHeight? number The max height for the water mesh
 ---@field minSteamHeight? number The min height for the steam mesh
 
@@ -392,6 +398,7 @@ this.utensils = {
     ashfall_kettle_08 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     --Redware
     ashfall_kettle_09 = {
@@ -399,18 +406,27 @@ this.utensils = {
         capacity = 100,
     },
 
+    ashfall_teapot_clay_01 = {
+        type = "kettle",
+        capacity = 100,
+        isTeapot = true,
+    },
+
     --Tea Mod Teapots
     teamod_teapot_kb02 ={
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_q2 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_q6 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_q7 = {
         type = "kettle",
@@ -419,58 +435,72 @@ this.utensils = {
     teamod_teapot_qg = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_qgl = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st01 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st02 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st03 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st04 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st05 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st06 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st07 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st08 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st09 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st10 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st11 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     teamod_teapot_st12 = {
         type = "kettle",
         capacity = 100,
+        isTeapot = true,
     },
     --Tea Mod Kettles
     teamod_kettle_st01 = {
@@ -516,6 +546,15 @@ this.utensils = {
         capacity = 80,
         waterMaxHeight = 4,
         waterMaxScale = 1.8,
+        holdsStew = true,
+        serveWhenLoose = true,
+    },
+    ashfall_pot1 = {
+        type = "cookingPot",
+        capacity = 120,
+        waterScales = { 0.84, 1.34, 1.48, 1.36, 1.11 },
+        waterMaxHeight = 13.6,
+        minSteamHeight = 15,
         holdsStew = true,
     },
     ashfall_cooking_pot = {
@@ -566,6 +605,7 @@ this.utensils = {
     }
 
 }
+this.utensils.ashfall_pot_hand = table.deepcopy(this.utensils.ashfall_pot1)
 table.copy(this.utensils, this.bottleList)
 
 this.dynamicCampfireKettles = {
@@ -681,6 +721,7 @@ this.ladles = {
 
 this.lightFireBlacklist = {
     ashfall_teawarmer_01 = true,
+    [OilLampRecords.id] = true,
     g7_initialized = true,
     g7_inventory_alch = true,
     g7_inventory_ammo = true,

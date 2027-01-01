@@ -37,6 +37,7 @@ local function addUtensilPatina(campfire,interval)
 end
 
 local function doUpdate(boilerRef)
+    if HeatUtil.isWaterRestPending(boilerRef) then return end
     local timestamp = tes3.getSimulationTimestamp()
     local liquidContainer = LiquidContainer.createFromReference(boilerRef)
     if not liquidContainer then return end
@@ -71,7 +72,28 @@ local function doUpdate(boilerRef)
     end
 end
 
+event.register("calcRestInterrupt", function()
+    ReferenceController.iterateReferences("boiler", function(ref)
+        local liquid = LiquidContainer.createFromReference(ref)
+        if liquid then HeatUtil.beginWaterRest(liquid) end
+    end)
+end)
+
+event.register("Ashfall:RestFinished", function(e)
+    ReferenceController.iterateReferences("boiler", function(ref)
+        local liquid = LiquidContainer.createFromReference(ref)
+        if not liquid then return end
+        local elapsed = HeatUtil.finishWaterRest(liquid, e.hours)
+        if elapsed > 0 then
+            addUtensilPatina(ref, elapsed)
+            tes3ui.refreshTooltip()
+        end
+    end)
+    HeatUtil.clearWaterRest()
+end)
+
 event.register("loaded", function()
+    HeatUtil.clearWaterRest()
     timer.start{
         duration = common.helper.getUpdateIntervalInSeconds(),
         iterations = -1,

@@ -8,16 +8,10 @@ local Decoration = require("mer.ashfall.clay.Decoration.Decoration")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 local HeatedItem = require("mer.ashfall.clay.HeatedItem")
 local PotteryDamage = require("mer.ashfall.clay.PotteryDamage")
-local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 local HeatCurve = require("mer.ashfall.heat.HeatCurve")
+local PotteryHeat = require("mer.ashfall.heat.PotteryHeat")
 local PotteryTooltips = require("mer.ashfall.clay.PotteryTooltips")
 local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
-
--- While a heat source is present, do not apply thermal shock for gradual
--- cooldown (fuel consumption). Only consider thermal shock if the heat source
--- temperature drops abruptly to near-ambient (e.g. doused/extinguished).
-local THERMAL_SHOCK_MIN_ABRUPT_TARGET_DROP_FACTOR = 0.80
-local THERMAL_SHOCK_MAX_TARGET_AFTER_ABRUPT_DROP_FACTOR = 0.05
 
 ---Class for managing instances of fired pottery items
 ---@class Ashfall.FiredPottery : ItemInstance
@@ -29,9 +23,11 @@ local FiredPottery = {
 
 ---@class Ashfall.FiredPotteryData
 ---@field cracked boolean? Whether the pottery is cracked
+---@field crackVariant string? Persistent decal selected on the first crack
 ---@field quality number? (optional) Copied from unfired pottery on successful firing.
 ---@field tempered boolean? (optional) Copied from unfired pottery on successful firing.
 ---@field decorationId string? (optional) The ID of the decoration applied to this pottery.
+---@field lastHotPlacement { x: number, y: number, z: number, cell: string? }? Last confirmed hot placement
 
 ---Construct from reference
 ---@param e ItemInstance.new.params
@@ -63,6 +59,7 @@ function FiredPottery:clearDataIfEmpty()
         self.data.cracked or
         self.data.quality or
         self.data.tempered or
+        self.data.lastHotPlacement or
         self.data.decorationId
     ) then
         return
@@ -105,34 +102,6 @@ function FiredPottery:updateGlow()
     end
 end
 
----Update decoration visuals on the pottery reference
-function FiredPottery:updateDecorationVisuals()
-    logger:trace("FiredPottery:updateDecorationVisuals() called")
-    if not self.reference then
-        logger:warn("FiredPottery:updateDecorationVisuals() called but no reference present")
-        return
-    end
-
-    if not self.data.decorationId then
-        logger:trace("No decoration applied to pottery")
-        return
-    end
-
-    local decoration = Decoration.getDecoration(self.data.decorationId)
-    if not decoration then
-        logger:warn("Decoration not found: %s", self.data.decorationId)
-        return
-    end
-
-    local sceneNode = self.reference.sceneNode
-    if not sceneNode then
-        logger:warn("Scene node not found for reference")
-        return
-    end
-
-    logger:debug("Applying fired decoration %s to fired pottery", decoration.id)
-    decoration:applyFired(sceneNode)
-end
 
 ---Reset the last temperature update to nil
 function FiredPottery:resetLastTemperatureUpdate()
@@ -171,6 +140,19 @@ end
 ---@return (string|{text: string, color: number[]?})[]
 function FiredPottery:getTooltips()
     local labels = {}
+    if self.reference then
+        local heated = self:getHeatedItem()
+        if heated and heated:getCurrentTemperature() >= Campfire.STAGES.cooking.minTemp then
+            local source = PotteryHeat.getContact(self.reference)
+            local contact = PotteryHeat.snapshotContact(source)
+            if not contact or not contact.isLit then
+                local hours = heated:hoursUntilCool(HeatCurve.makeTargetHeatFn(contact))
+                if hours then
+                    table.insert(labels, "Safe to handle in ~" .. PotteryTooltips.formatTime(hours))
+                end
+            end
+        end
+    end
 
     local crackedLabel = PotteryTooltips.getCrackedLabel(self.data.cracked, "Cracked")
     if crackedLabel then
@@ -181,15 +163,6 @@ function FiredPottery:getTooltips()
     if qualityLabel then
         table.insert(labels, qualityLabel)
     end
-
-    --Decoration
-    if self:hasDecoration() then
-        local decoration = Decoration.getDecoration(self.data.decorationId)
-        if decoration then
-            table.insert(labels, PotteryTooltips.getDecorationLabel(decoration))
-        end
-    end
-
     return labels
 end
 
@@ -215,25 +188,55 @@ function FiredPottery:updateHeat(heatSource)
     local resistance = recipe and recipe.breakResistance or 0.0
 
     local updateOptions = self:getHeatUpdateOptions(heated)
+    local stepHours = 0.25
 
-    -- Build a target-heat function for this time gap.
-    local targetHeatAt
-    if not heatSource then
-        targetHeatAt = HeatCurve.makeConstantTargetHeatFn(0)
-    else
-        local snap = heated.data.lastHeatSourceSnapshot
-        local sameSource = snap and snap.id and heatSource.object and (snap.id:lower() == heatSource.object.id:lower())
-        if snap and sameSource then
-            targetHeatAt = HeatCurve.makeTargetHeatFn(snap)
-        else
-            targetHeatAt = HeatCurve.makeConstantTargetHeatFn(HeatUtil.getHeat(heatSource) or 0)
+    local contact = PotteryHeat.snapshotContact(heatSource)
+    local targetHeatAt = PotteryHeat.contactCurve(heated.data.lastHeatSourceSnapshot, contact, lastUpdate)
+    local previous = heated.data.lastHeatSourceSnapshot
+    local position = self.reference.position
+    local cell = self.reference.cell and self.reference.cell.id
+    local placement = self.data.lastHotPlacement
+    local moved = placement and (placement.x ~= position.x or placement.y ~= position.y
+        or placement.z ~= position.z or placement.cell ~= cell)
+    local departed = moved and previous and previous.sourceKey and (not contact or previous.sourceKey ~= contact.sourceKey)
+    local previousChamber = departed and previous.isChamber and PotteryHeat.findPreviousChamber(previous)
+    local uncertain = departed and previous.isChamber and not previousChamber
+    if departed and not uncertain then
+        local oldHeatAt = HeatCurve.makeIntervalHeatFn(previous, previous, lastUpdate)
+        if previousChamber then
+            oldHeatAt = PotteryHeat.contactCurve(previous, PotteryHeat.snapshotContact(previousChamber), lastUpdate)
+        end
+        heated:advance(hoursElapsed, {
+            stepHours = stepHours,
+            targetHeatAt = oldHeatAt,
+            startTimestamp = lastUpdate,
+        })
+        hoursElapsed = 0
+        self.data.lastHotPlacement = nil
+        local chance = PotteryDamage.calculateRemovalShockChance{
+            currentTemperature = heated:getCurrentTemperature(),
+            targetTemperature = HeatCurve.heatAt(contact, 0),
+            firingMinTemp = Campfire.STAGES.firing.minTemp,
+            breakResistance = resistance,
+            quality = self.data.quality,
+            tempered = self.data.tempered,
+        }
+        if chance > 0 and math.random() < chance then
+            local replaced = PotteryBreaking.breakPottery{
+                reference = self.reference,
+                recipe = recipe,
+                shouldNotifyPlayer = true,
+                decals = self:getDecals(),
+            }
+            if replaced then
+                self.reference = nil
+                return
+            end
         end
     end
 
-    local previousTargetHeat = heated.data.targetHeat or 0
-
     heated:advance(hoursElapsed, {
-        stepHours = 0.25,
+        stepHours = stepHours,
         targetHeatAt = targetHeatAt,
         updateOptions = updateOptions,
         startTimestamp = lastUpdate,
@@ -264,59 +267,6 @@ function FiredPottery:updateHeat(heatSource)
                 end
             end
 
-            local hadHeatSourceNow = heatSource ~= nil and heatSource.data.isLit
-
-            -- If a heat source is present, only allow thermal shock for an abrupt extinguish.
-            if hadHeatSourceNow then
-                local minTemp = Campfire.STAGES.firing.minTemp
-                local targetDrop = previousTargetHeat - (e.targetHeat or 0)
-                local minDrop = minTemp * THERMAL_SHOCK_MIN_ABRUPT_TARGET_DROP_FACTOR
-                local maxTargetAfter = minTemp * THERMAL_SHOCK_MAX_TARGET_AFTER_ABRUPT_DROP_FACTOR
-
-                local isAbruptExtinguish = targetDrop >= minDrop and (e.targetHeat or 0) <= maxTargetAfter
-                previousTargetHeat = (e.targetHeat or 0)
-
-                if not isAbruptExtinguish then
-                    return true
-                end
-            else
-                previousTargetHeat = (e.targetHeat or 0)
-            end
-
-
-            local ratePerHour = PotteryDamage.calculateThermalShockRatePerHour{
-                currentTemperature = e.oldTemperature,
-                targetTemperature = e.targetHeat,
-                firingMinTemp = Campfire.STAGES.firing.minTemp,
-                breakResistance = resistance,
-                quality = self.data.quality,
-                tempered = self.data.tempered,
-            }
-
-            local triggered = PotteryDamage.rollRateOverHours(e.dtHours, ratePerHour)
-
-            logger:trace(
-                "Thermal shock cooling roll: dt=%.6fh old=%.2f target=%.2f new=%.2f rate/h=%.4f triggered=%s cracked=%s",
-                e.dtHours,
-                e.oldTemperature,
-                e.targetHeat,
-                e.newTemperature,
-                ratePerHour,
-                tostring(triggered),
-                tostring(self.data.cracked)
-            )
-
-            if triggered then
-                PotteryDamage.applyCrackOrBreak{
-                    reference = self.reference,
-                    data = self.data,
-                    recipe = recipe,
-                    shouldNotifyPlayer = true,
-                    decals = self:getDecals(),
-                }
-                return false
-            end
-
             return true
         end,
     })
@@ -325,9 +275,19 @@ function FiredPottery:updateHeat(heatSource)
         return
     end
 
+    local stillHot = heated:getCurrentTemperature() >= Campfire.STAGES.firing.minTemp
+    -- Retain the last confirmed placement through a temporary scene-data gap.
+    if uncertain and not contact and stillHot then return end
+
     -- Persist heat-source presence/snapshot for the next update.
     heated.data.lastHadHeatSource = heatSource and true or nil
-    heated.data.lastHeatSourceSnapshot = heatSource and HeatCurve.snapshotFuelConsumer(heatSource) or nil
+    heated.data.lastHeatSourceSnapshot = contact
+    if contact and stillHot then
+        self.data.lastHotPlacement = { x = position.x, y = position.y, z = position.z, cell = cell }
+    else
+        self.data.lastHotPlacement = nil
+        self:clearDataIfEmpty()
+    end
 
     heated:clearDataIfEmpty()
 end
@@ -356,18 +316,8 @@ function FiredPottery.updateHeatSimple(reference, heatSource)
         hoursElapsed = 0
     end
 
-    local targetHeatAt
-    if not heatSource then
-        targetHeatAt = HeatCurve.makeConstantTargetHeatFn(0)
-    else
-        local snap = heated.data.lastHeatSourceSnapshot
-        local sameSource = snap and snap.id and heatSource.object and (snap.id:lower() == heatSource.object.id:lower())
-        if snap and sameSource then
-            targetHeatAt = HeatCurve.makeTargetHeatFn(snap)
-        else
-            targetHeatAt = HeatCurve.makeConstantTargetHeatFn(HeatUtil.getHeat(heatSource) or 0)
-        end
-    end
+    local contact = PotteryHeat.snapshotContact(heatSource)
+    local targetHeatAt = PotteryHeat.contactCurve(heated.data.lastHeatSourceSnapshot, contact, lastUpdate)
 
     heated:advance(hoursElapsed, {
         stepHours = 0.25,
@@ -381,39 +331,41 @@ function FiredPottery.updateHeatSimple(reference, heatSource)
     })
 
     heated.data.lastHadHeatSource = heatSource and true or nil
-    heated.data.lastHeatSourceSnapshot = heatSource and HeatCurve.snapshotFuelConsumer(heatSource) or nil
+    heated.data.lastHeatSourceSnapshot = contact
     heated:clearDataIfEmpty()
 end
 
+---@param data Ashfall.FiredPotteryData
 ---@return Ashfall.Clay.PotteryDecals[]
-function FiredPottery:getDecals()
+local function firedDecals(data)
     local decals = {}
-    if self.data.cracked then
-        local cracks = PotteryDecals.get("cracks")
-        if cracks then
-            table.insert(decals, cracks)
-        end
-    end
-
-    local decoration = self:hasDecoration() and Decoration.getDecoration(self.data.decorationId) or nil
+    local decoration = Decoration.getDecoration(data.decorationId)
     if decoration then
-        local firedDecal = decoration:getFiredDecal()
-        if firedDecal then
-            table.insert(decals, firedDecal)
-        end
+        table.insert(decals, decoration:getFiredDecal())
     end
-
+    -- As on a fresh impact, the cracks must render above the finish.
+    if data.cracked then
+        table.insert(decals, PotteryDecals.getCrackDecal(data.crackVariant))
+    end
     return decals
 end
 
----Set decals on ref activated
-function FiredPottery:setDecals()
-    if not self.reference then
-        logger:warn("FiredPottery:setDecals() called but no reference present")
-        return
+function FiredPottery:getDecals()
+    return firedDecals(self.data)
+end
+
+-- A hanging pot is a mesh on the campfire, without a reference of its own.
+---@param node niNode
+---@param data Ashfall.FiredPotteryData
+function FiredPottery.applyDecals(node, data)
+    for _, decal in ipairs(firedDecals(data)) do
+        decal:applyDecal(node)
     end
-    PotteryBreaking.setDecals(self.reference, self.data)
-    self:updateDecorationVisuals()
+end
+
+function FiredPottery:setDecals()
+    if not self.reference or not self.reference.sceneNode then return end
+    FiredPottery.applyDecals(self.reference.sceneNode, self.data)
 end
 
 ---Returns true if item is a fired pottery item
@@ -430,6 +382,26 @@ function FiredPottery.isFiredItem(item)
     end
     logger:trace("Is fired pottery: %s", isFired)
     return isFired
+end
+
+-- Water containers also use Ashfall's world indicator when the native
+-- tooltip is absent, including while another item is on the cursor.
+function FiredPottery.onActivatorTooltip(e)
+    local ref = e.reference
+    if not e.tooltip or not ref or not FiredPottery.isFiredItem(ref.baseObject) then return end
+    local pottery = FiredPottery:new{ reference = ref }
+    if not pottery then return end
+
+    local labels = pottery:getTooltips()
+    if HeatedItem.isHeatedItem(ref) then
+        local heat = PotteryTooltips.getTemperatureLabel(pottery:getHeatedItem(), { kind = "fired" })
+        if heat then table.insert(labels, 1, heat) end
+    end
+    for _, label in ipairs(labels) do
+        local text = type(label) == "table" and label.text or label
+        local line = e.tooltip:createLabel{ text = text }
+        if type(label) == "table" and label.color then line.color = label.color end
+    end
 end
 
 ---If pottery, add cracked status to tooltip

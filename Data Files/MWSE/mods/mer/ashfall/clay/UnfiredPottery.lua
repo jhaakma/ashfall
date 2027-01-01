@@ -8,15 +8,16 @@ local PotteryBreaking = require("mer.ashfall.clay.PotteryBreaking")
 local RawClay = require("mer.ashfall.clay.RawClay")
 local FiredPottery = require("mer.ashfall.clay.FiredPottery")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
-local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 local HeatedItem = require("mer.ashfall.clay.HeatedItem")
 local PotteryDamage = require("mer.ashfall.clay.PotteryDamage")
 local Temper = require("mer.ashfall.clay.Temper")
 local HeatCurve = require("mer.ashfall.heat.HeatCurve")
+local PotteryHeat = require("mer.ashfall.heat.PotteryHeat")
 local PotteryTooltips = require("mer.ashfall.clay.PotteryTooltips")
 local DampComponent = require("mer.ashfall.clay.Dampness.DampComponent")
 local DecorationMenu = require("mer.ashfall.clay.Decoration.DecorationMenu")
-local Decoration = require("mer.ashfall.clay.Decoration.Decoration")
+local FIRING_STEP_HOURS = 0.1
+local tuning = require("mer.ashfall.clay.tuning")
 
 ---Class for managing instances of unfired pottery items
 ---@class Ashfall.UnfiredPottery : ItemInstance
@@ -34,7 +35,7 @@ local UnfiredPottery = {
     PER_HOUR_BREAK_MODIFIER = 0.1,
     ---Break risk categories
     BREAK_RISK_LEVELS = {
-        {threshold = 0.50, name = "Critical!", color = {1.0, 0.0, 0.0}},
+        {threshold = 0.50, name = "Critical", color = {1.0, 0.0, 0.0}},
         {threshold = 0.20, name = "High",      color = {1.0, 0.3, 0.0}},
         {threshold = 0.05, name = "Medium",    color = {1.0, 0.7, 0.0}},
         {threshold = 0.01, name = "Low",       color = {1.0, 1.0, 0.4}},
@@ -57,12 +58,12 @@ UnfiredPottery.DAMPNESS_STATES = {
 ---@field firingHoursRemaining number? The number of in-game hours remaining to complete firing
 ---@field lastFiredTimestamp number? The simulation timestamp when the item was last processed for firing
 ---@field cracked boolean? Whether the pottery is cracked
+---@field crackVariant string? Persistent decal selected on the first crack
 ---@field broken boolean? Whether the pottery is broken. This should only be true during breaking animation, as it gets deleted right after
 ---@field quality number? A value from 0.0 (terrible) to 1.0 (perfect) representing the quality of the pottery item
 ---@field thermalStressAccumulated number? Accumulated thermal stress from 0.0 (none) to 1.0 (extreme), increases break chance
----@field cachedShelterStatus boolean? Cached result of shelter check to avoid expensive ray tests
----@field lastShelterCheck number? Timestamp of last shelter status check
 ---@field decorationId string? The ID of the decoration applied to this pottery
+---@field lastDryingSources table? Nearby heat snapshots used across simulation waits
 
 ---Get the shared heated-item state for this pottery.
 ---@return Ashfall.Clay.HeatedItem?
@@ -93,43 +94,33 @@ function UnfiredPottery:getDampComponent()
     return damp
 end
 
----Check if pottery is sheltered from rain, with caching to avoid expensive ray tests.
----Only recomputes once per game hour maximum.
+---Check rain shelter at the current placement. Picking up an item must not carry
+---the old location's shelter into the next drop.
 ---@return boolean sheltered
 function UnfiredPottery:isSheltered()
-    if not self.reference then
+    local ref = self.reference
+    if not ref then
         return false
     end
 
     -- Interiors are always sheltered
-    if self.reference.cell and self.reference.cell.isInterior then
+    if ref.cell and ref.cell.isInterior then
         return true
     end
 
     local now = tes3.getSimulationTimestamp()
-    local lastCheck = self.data.lastShelterCheck or 0
-    local hoursSinceCheck = now - lastCheck
-
-    -- Only recheck shelter status once per game hour (or on first check)
-    if hoursSinceCheck >= 1.0 or self.data.cachedShelterStatus == nil then
-        -- Perform actual shelter check (expensive ray test)
-        self.data.cachedShelterStatus = common.helper.checkRefSheltered(self.reference)
-        self.data.lastShelterCheck = now
-        logger:trace("Shelter check for pottery: %s (cached for 1 hour)", tostring(self.data.cachedShelterStatus))
+    local pos = ref.position
+    local cache = ref.tempData.ashfallPotteryShelter
+    if cache and cache.cell == ref.cell and cache.x == pos.x and cache.y == pos.y and cache.z == pos.z
+        and now >= cache.checkedAt and now - cache.checkedAt < 1 then
+        return cache.sheltered
     end
 
-    return self.data.cachedShelterStatus
-end
-
----@param heated Ashfall.Clay.HeatedItem
----@return Ashfall.Clay.HeatedItem.UpdateOptions
-function UnfiredPottery:getHeatUpdateOptions(heated)
-    return {
-        onHeatUpdated = function(h)
-            -- Unfired pottery controls visuals when heat changes.
-            h:updateVisuals()
-        end
-    } --[[@as Ashfall.Clay.HeatedItem.UpdateOptions]]
+    local sheltered = common.helper.checkRefSheltered(ref)
+    ref.tempData.ashfallPotteryShelter = {
+        cell = ref.cell, x = pos.x, y = pos.y, z = pos.z, checkedAt = now, sheltered = sheltered,
+    }
+    return sheltered
 end
 
 ---Construct from reference
@@ -198,6 +189,24 @@ function UnfiredPottery:updateDecorationVisuals()
     decoration:applyRaw(sceneNode)
 end
 
+function UnfiredPottery:isExposedToRain()
+    local weather = tes3.getCurrentWeather()
+    return weather and (weather.index == tes3.weather.rain or weather.index == tes3.weather.thunder)
+        and not self:isSheltered()
+end
+
+---Find the end of active heat in an interval that can include fuel burnout.
+local function activeHeatUntil(targetHeatAt, hours)
+    if hours <= 0 or targetHeatAt(0) <= 0 then return 0 end
+    if targetHeatAt(hours) > 0 then return hours end
+    local low, high = 0, hours
+    for _ = 1, 24 do
+        local middle = (low + high) / 2
+        if targetHeatAt(middle) > 0 then low = middle else high = middle end
+    end
+    return low
+end
+
 ---Runs on timer to update firing progress
 ---@param e { heatSource: tes3reference?, heatType: "strong"|"weak" }
 function UnfiredPottery:updateFiring(e)
@@ -205,7 +214,7 @@ function UnfiredPottery:updateFiring(e)
         return
     end
 
-    local heatSource = e.heatSource
+    local heatSource = e.heatType ~= "weak" and e.heatSource or nil
     local heatType = e.heatType
 
     logger:trace("UnfiredPottery:updateFiring() called with heat: %s and heatType: %s", heatSource, heatType)
@@ -221,104 +230,80 @@ function UnfiredPottery:updateFiring(e)
         hoursElapsed = 0
     end
 
-    local updateOptions = self:getHeatUpdateOptions(heated)
-
-    -- Ensure we have an initial snapshot to simulate fuel burn during long waits.
-    if heatSource and not heated.data.lastHeatSourceSnapshot then
-        heated.data.lastHeatSourceSnapshot = HeatCurve.snapshotFuelConsumer(heatSource, heatType)
+    local previous = heated.data.lastHeatSourceSnapshot
+    local contact = PotteryHeat.snapshotContact(heatSource, heatType)
+    local targetHeatAt = PotteryHeat.contactCurve(previous, contact, startTimestamp)
+    if not previous then heated.data.lastHeatSourceSnapshot = contact end
+    local openHeatUntil = 0
+    if contact and contact.isChamber and heatSource.data.kilnOpen
+        and previous and previous.sourceKey == contact.sourceKey then
+        openHeatUntil = activeHeatUntil(targetHeatAt, hoursElapsed)
     end
 
-    -- Build a target-heat function for this time gap.
-    -- Prefer the previous snapshot so fuel burn is simulated across long waits.
-    local targetHeatAt
-    if not heatSource then
-        targetHeatAt = HeatCurve.makeConstantTargetHeatFn(0)
-    else
-        local snap = heated.data.lastHeatSourceSnapshot
-        local sameSource = snap and snap.id and heatSource.object and (snap.id:lower() == heatSource.object.id:lower())
-        if snap and sameSource then
-            targetHeatAt = HeatCurve.makeTargetHeatFn(snap)
-        else
-            targetHeatAt = HeatCurve.makeConstantTargetHeatFn(HeatUtil.getHeat(heatSource, heatType) or 0)
-        end
-    end
-
+    local damp = self:getDampComponent()
+    local exposed = damp and self:isExposedToRain()
+    local nearby = damp and not exposed and self:getDampness() > 0
+        and PotteryHeat.nearbySources(self.reference, self.data.lastDryingSources) or {}
+    local dryingHeatAt = PotteryHeat.dryingCurve(targetHeatAt, self.data.lastDryingSources, nearby, startTimestamp)
+    local removed = false
     heated:advance(hoursElapsed, {
-        stepHours = 0.25,
+        stepHours = FIRING_STEP_HOURS,
         targetHeatAt = targetHeatAt,
-        updateOptions = updateOptions,
         startTimestamp = startTimestamp,
-        onStep = function(_, e)
-            if self.data.broken or not self.reference then
-                return false
+        onStep = function(_, step)
+            local dt = step.dtHours
+            if damp then
+                local target = exposed and 1 or 0
+                damp:stepTowardTargetDampness(target, dt, startTimestamp + step.tHours + dt, dryingHeatAt(step.tHours))
             end
 
-            -- Roll for cracking/breaking over this slice.
-            if self:rollForDamage(e.dtHours, heatSource) then
+            -- Only count time spent at the required temperature. A wait can
+            -- cross the threshold while the piece heats up or cools down.
+            local minimum = self:getRequiredHeat()
+            local before, after = step.oldTemperature, step.newTemperature
+            local hotHours = 0
+            if before >= minimum and after >= minimum then
+                hotHours = dt
+            elseif before >= minimum or after >= minimum then
+                hotHours = dt * (math.max(before, after) - minimum) / math.abs(after - before)
+            end
+
+            local firingTimeLeft = self:calculateRemainingFiringTime()
+            local openFiringHours = 0
+            if hotHours > 0 and openHeatUntil > step.tHours then
+                local hotStart = step.tHours + (before >= minimum and 0 or dt - hotHours)
+                openFiringHours = math.min(hotHours, firingTimeLeft, math.max(0, openHeatUntil - hotStart))
+            end
+            if self:rollForDamage(dt, heatSource, openFiringHours) then
                 if self.data.cracked then
-                    self:breakPottery()
-                    return false
+                    removed = self:breakPottery()
+                    if removed then return false end
                 else
                     self:crackPottery()
                 end
             end
 
-            -- Progress firing while hot enough.
-            if self:canFire() then
-                local remaining = self.data.firingHoursRemaining or self:getFiringTimeHours()
-                remaining = remaining - e.dtHours
-                if remaining <= 0 then
-                    -- Completion time within the catch-up gap (approx to the end of this step).
-                    self:completeFiring(heatSource, e.tHours + e.dtHours)
+            if hotHours > 0 then
+                local remaining = firingTimeLeft - hotHours
+                if remaining <= 1e-7 then
+                    removed = self:completeFiring(heatSource, step.tHours + dt)
                     return false
                 end
                 self.data.firingHoursRemaining = remaining
             end
-
             return true
         end,
     })
-
-    -- If the item was replaced/deleted during firing, stop.
-    if self.data.broken or not self.reference then
-        return
-    end
-
-    -- Update dampness: dries faster when on heat source, gets wet in rain
-    local dampComponent = self:getDampComponent()
-    if dampComponent then
-        -- Cache shelter status once to avoid checking every time step
-        local isSheltered = self:isSheltered()
-
-        dampComponent:advance(hoursElapsed, {
-            stepHours = 0.25,
-            startTimestamp = startTimestamp,
-            heatSource = heatSource,
-            heatType = heatType,
-            targetDampnessAt = function(tHours)
-                -- Check if pottery is exposed to rain (using cached shelter status)
-                if not isSheltered then
-                    -- Check current weather
-                    local weather = tes3.getCurrentWeather()
-                    if weather and (weather.index == tes3.weather.rain or weather.index == tes3.weather.thunder) then
-                        -- In rain: target full dampness (slower if on heat source)
-                        return heatSource and 0.3 or 1.0
-                    end
-                end
-                -- Default: drying toward 0 (sheltered or not raining)
-                return 0
-            end,
-            onStep = function(e)
-                dampComponent:updateVisuals()
-            end,
-        })
-    end
+    if removed then return end
+    if damp then damp:updateVisuals() end
+    heated:updateVisuals()
 
     self:setLastFiredTimestamp()
 
     -- Persist a new heat-source snapshot for the next update gap.
     heated.data.lastHadHeatSource = heatSource ~= nil
-    heated.data.lastHeatSourceSnapshot = heatSource and HeatCurve.snapshotFuelConsumer(heatSource, heatType) or nil
+    heated.data.lastHeatSourceSnapshot = contact
+    self.data.lastDryingSources = self:getDampness() > 0 and PotteryHeat.activeDryingSources(nearby) or nil
 
 end
 
@@ -326,42 +311,22 @@ end
 --Only notify player if they are nearby when the event occurs
 ---@return boolean
 function UnfiredPottery:shouldNotifyPlayer()
-    -- local hoursSinceLastUpdate = self:getHoursSinceLastUpdate()
-    -- return hoursSinceLastUpdate < 0.1
     return true
 end
 
----Get the time since last update
----@return number hoursElapsed
-function UnfiredPottery:getHoursSinceLastUpdate()
-    logger:trace("UnfiredPottery:getHoursSinceLastUpdate() called")
-    local now = tes3.getSimulationTimestamp()
-    local lastUpdate = self.data.lastFiredTimestamp or now
-    local hoursElapsed = now - lastUpdate
-    logger:trace("Hours since last update: %s", hoursElapsed)
-    return hoursElapsed
-end
-
----Calculate the remaining firing time based on elapsed time since last update
----@return number The number of hours remaining to complete firing
 function UnfiredPottery:calculateRemainingFiringTime()
-    logger:trace("UnfiredPottery:calculateRemainingFiringTime() called")
-    local now = tes3.getSimulationTimestamp()
-    local hoursSinceLastFired = now - (self.data.lastFiredTimestamp or now)
-    local previousHoursRemaining = self.data.firingHoursRemaining or self:getFiringTimeHours()
-    logger:trace("Hours since last fired: %s, hours remaining: %s", hoursSinceLastFired, previousHoursRemaining)
-    return previousHoursRemaining - hoursSinceLastFired
+    return self.data.firingHoursRemaining or self:getFiringTimeHours()
 end
 
-
+function UnfiredPottery:getRequiredHeat()
+    local finish = Decoration.getDecoration(self.data.decorationId)
+    local stage = Decoration.getFiringStage(finish)
+    return stage.minTemp, stage.name
+end
 
 function UnfiredPottery:canFire()
-    logger:trace("UnfiredPottery:canFire() called")
     local heated = self:getHeatedItem()
-    local currentTemp = heated and (heated.data.currentTemperature or 0) or 0
-    local canFire = currentTemp >= Campfire.STAGES.firing.minTemp
-    logger:trace("canFire result: %s (currentTemp: %s, minTemp: %s)", canFire, currentTemp, Campfire.STAGES.firing.minTemp)
-    return canFire
+    return heated ~= nil and heated:getCurrentTemperature() >= self:getRequiredHeat()
 end
 
 ---Update the lastFiredTimestamp to the current simulation time
@@ -459,7 +424,8 @@ function UnfiredPottery:calculateDamageChance(heatSource)
     local chance = PotteryDamage.calculateUnderfireChance{
         currentTemperature = currentTemp,
         highestTemperature = highestTemp,
-        firingMinTemp = Campfire.STAGES.firing.minTemp,
+        firingMinTemp = self:getRequiredHeat(),
+        dampness = dampness,
         firingProgress = progress,
         quality = self.data.quality or 0.0,
         tempered = isTempered,
@@ -474,49 +440,13 @@ function UnfiredPottery:calculateDamageChance(heatSource)
     return chance
 end
 
----Get damage modifier based on if the item is tempered
----@return number damageModifier
-function UnfiredPottery:getTemperDamageModifier()
-    local isTempered = Temper.isTempered{
-        item = self.item,
-        itemData = self.dataHolder,
-        reference = self.reference
-    }
-    return isTempered and 0.5 or 1.0
-end
-
-
----Get quality modifier for break calculations
----@return number qualityModifier Value from 0 (perfect) to 1.0 (terrible)
-function UnfiredPottery:getQualityRisk()
-    return math.remap(self.data.quality or 0.0, 0.0, 1.0, 1.0, 0.0)
-end
-
----Get temperature modifier for break calculations
----@return integer
-function UnfiredPottery:getTemperatureRisk()
-    local heated = self:getHeatedItem()
-    local currentTemp = heated and (heated.data.currentTemperature or 0) or 0
-    if currentTemp >= Campfire.STAGES.firing.minTemp then
-        return 1
-    end
-    local tempDeficit = Campfire.STAGES.firing.minTemp - currentTemp
-    local tempRisk = 1 + math.pow(tempDeficit / 1.5, 3)
-    return tempRisk
-end
-
----Get progress modifier for break calculations
----@return number progressModifier Multiplier ranging from 0.5 to 2.0
-function UnfiredPottery:getProgressRiskModifier(progress)
-    local progressModifier = 1.0 + (progress * 0.25) --  1.0x to 1.25x
-    return progressModifier
-end
 
 ---Roll to check if pottery breaks over a time period
 ---@param hours number The number of hours that passed
 ---@param heatSource tes3reference|nil The heat source reference
+---@param openFiringHours? number The part of the interval spent firing with the kiln door open
 ---@return boolean True if pottery broke
-function UnfiredPottery:rollForDamage(hours, heatSource)
+function UnfiredPottery:rollForDamage(hours, heatSource, openFiringHours)
     logger:trace("UnfiredPottery:rollForDamage() called for %.8f hours", hours)
 
     -- Accumulate thermal stress based on temperature exposure (starts at cooking stage)
@@ -527,7 +457,7 @@ function UnfiredPottery:rollForDamage(hours, heatSource)
 
     if currentTemp >= cookingMinTemp then
         -- Calculate stress based on how hot the pottery is getting
-        local tempRatio = math.min(currentTemp / Campfire.STAGES.firing.minTemp, 1.5) -- Can exceed 1.0 for very hot temps
+        local tempRatio = math.min(currentTemp / self:getRequiredHeat(), 1.5)
         local baseStressRate = 0.02 -- Base stress accumulation per hour at cooking temp
         local stressAccumulation = baseStressRate * tempRatio * hours
 
@@ -550,7 +480,8 @@ function UnfiredPottery:rollForDamage(hours, heatSource)
         return false
     end
 
-    return PotteryDamage.rollChanceOverHours(hours, chancePerHour)
+    local extraRiskHours = (openFiringHours or 0) * (tuning.damage.openKilnRiskMultiplier - 1)
+    return PotteryDamage.rollChanceOverHours(hours + extraRiskHours, chancePerHour)
 end
 
 ---Crack the pottery item, setting cracked status and applying visual effects
@@ -567,34 +498,34 @@ function UnfiredPottery:crackPottery()
     PotteryBreaking.crackPottery(self.reference, self.data, shouldNotifyPlayer)
 end
 
---Break the pottery item, replacing it with animated broken clay activator
+---Replace the unfired piece with fragments. Leave it usable if replacement fails.
+---@return boolean replaced
 function UnfiredPottery:breakPottery()
-    if not self.reference then
-        logger:warn("UnfiredPottery:breakPottery() called but no reference present")
-        return
-    end
-    if self.data.broken then
-        logger:warn("UnfiredPottery:breakPottery() called but pottery is already broken")
-        return
-    end
-    self.data.broken = true
-    logger:trace("UnfiredPottery:breakPottery() called - pottery has broken")
+    if not self.reference or self.data.broken then return false end
 
+    local recipe = self:getRecipe()
     local decals = {}
     local decoration = Decoration.getDecoration(self.data.decorationId)
     if decoration then
-        table.insert(decals, decoration:getFiredDecal())
+        -- Shared shatter meshes use the fired finish. Dedicated raw shards match the unfired piece.
+        local decal = recipe and recipe.rawBrokenId and decoration:getRawDecal() or decoration:getFiredDecal()
+        table.insert(decals, decal)
+    end
+    if self.data.cracked then
+        table.insert(decals, PotteryDecals.getCrackDecal(self.data.crackVariant))
     end
 
-    local recipe = self:getRecipe()
     local shouldNotifyPlayer = self:shouldNotifyPlayer()
-    PotteryBreaking.breakPottery{
+    local replaced = PotteryBreaking.breakPottery{
         reference = self.reference,
         recipe = recipe,
-        data = self.data,
         shouldNotifyPlayer = shouldNotifyPlayer,
-        decals = decals
+        decals = decals,
     }
+    if replaced then
+        self.reference = nil
+    end
+    return replaced
 end
 
 ---Set decals on ref activated
@@ -603,8 +534,8 @@ function UnfiredPottery:updateVisuals()
         logger:warn("UnfiredPottery:setDecals() called but no reference present")
         return
     end
-    PotteryBreaking.setDecals(self.reference, self.data)
     self:updateDecorationVisuals()
+    PotteryBreaking.setDecals(self.reference, self.data)
     local dampComponent = self:getDampComponent()
     if dampComponent then
         dampComponent:updateVisuals()
@@ -615,111 +546,68 @@ end
 ---Complete the firing process, replacing unfired item with fired item
 ---@param heatSource tes3reference|nil
 ---@param completionOffsetHours number|nil -- hours since start of current catch-up gap (used to advance heat-source snapshot)
+---@return boolean replaced
 function UnfiredPottery:completeFiring(heatSource, completionOffsetHours)
-    if not self.reference then
-        logger:warn("UnfiredPottery:completeFiring() called but no reference present")
-        return
-    end
-    logger:trace("UnfiredPottery:completeFiring() called - pottery successfully fired")
+    if not self.reference or self.reference.deleted then return false end
     local recipe = self:getRecipe()
-    local firedItem = recipe:getFiredItem()
-    logger:debug("Creating fired item: %s", firedItem)
-
-    local wasCracked = self.data.cracked
-    local wasTempered = Temper.isTempered{
-        item = self.item,
-        itemData = self.dataHolder,
-        reference = self.reference,
-    }
-    local wasDecorated = self.data.decorationId
-    local heatData
-    do
-        local heated = self:getHeatedItem()
-        heatData = heated and heated:getHeatData() or nil
-    end
-    local position = self.reference.position:copy()
-    local orientation = self.reference.orientation:copy()
-    local cell = self.reference.cell
-
-    self.reference:delete()
-
     local newRef = tes3.createReference{
-        object = firedItem,
-        position = position,
-        orientation = orientation,
-        cell = cell,
+        object = recipe:getFiredItem(),
+        position = self.reference.position:copy(),
+        orientation = self.reference.orientation:copy(),
+        cell = self.reference.cell,
     }
+    if not newRef then return false end
 
-    if newRef then
-        if recipe.isBasic then
-            if heatData then
-                local firedHeated = HeatedItem:new{
-                    reference = newRef,
-                    tempChangeRate = FiredPottery.TEMP_CHANGE_RATE,
-                }
-                if firedHeated then
-                    if completionOffsetHours and heatData.lastHeatSourceSnapshot then
-                        heatData.lastHeatSourceSnapshot = HeatCurve.advanceSnapshot(
-                            heatData.lastHeatSourceSnapshot,
-                            completionOffsetHours
-                        )
-                    end
-                    firedHeated:setHeatData(heatData)
-                    firedHeated:updateVisuals()
-                end
-            end
-
-            FiredPottery.updateHeatSimple(newRef, heatSource)
-        else
-        local firedPottery = FiredPottery:new{ reference = newRef }
-        if firedPottery then
-
-            if wasDecorated then
-                firedPottery.data.decorationId = wasDecorated
-                logger:debug("Set decoration %s on fired pottery", wasDecorated)
-            end
-
-            -- Transfer heat state so fired items retain temperature + glow.
-            if heatData then
-                local firedHeated = firedPottery:getHeatedItem()
-                if firedHeated then
-                    -- If we completed mid-gap, advance the heat-source snapshot so the fired pot
-                    -- continues from the correct in-gap kiln fuel state.
-                    if completionOffsetHours and heatData.lastHeatSourceSnapshot then
-                        heatData.lastHeatSourceSnapshot = HeatCurve.advanceSnapshot(
-                            heatData.lastHeatSourceSnapshot,
-                            completionOffsetHours
-                        )
-                    end
-
-                    firedHeated:setHeatData(heatData)
-                    firedPottery:updateGlow()
-                end
-            end
-
-            if wasCracked then
-                firedPottery.data.cracked = true
-                logger:debug("Set cracked flag on fired pottery")
-            end
-
-            firedPottery:setDecals()
-
-            -- Catch up remaining heat/cooldown for the rest of the time gap.
-            -- This is important when the player waited a long time and the pot finished firing
-            -- during that wait; otherwise the fired pot could remain "hot" indefinitely.
-            firedPottery:updateHeat(heatSource)
-
-            firedPottery:clearDataIfEmpty()
+    local firedPottery
+    local wasCracked = self.data.cracked
+    if not recipe.isBasic then
+        firedPottery = FiredPottery:new{ reference = newRef }
+        if not firedPottery then
+            newRef:delete()
+            return false
         end
+        -- The first cooling step can already cause thermal shock.
+        firedPottery.data.quality = self.data.quality
+        firedPottery.data.tempered = Temper.isTempered{ reference = self.reference } or nil
+        firedPottery.data.decorationId = self.data.decorationId
+        firedPottery.data.cracked = wasCracked
+        firedPottery.data.crackVariant = wasCracked and self.data.crackVariant or nil
+        firedPottery:clearDataIfEmpty()
+    end
+
+    local heated = self:getHeatedItem()
+    local heatData = heated and heated:getHeatData()
+    local notify = self:shouldNotifyPlayer()
+    self.reference:delete()
+    self.reference = nil
+
+    if heatData then
+        local firedHeated = HeatedItem:new{ reference = newRef, tempChangeRate = FiredPottery.TEMP_CHANGE_RATE }
+        if firedHeated then
+            if completionOffsetHours and heatData.lastHeatSourceSnapshot then
+                heatData.lastHeatSourceSnapshot = HeatCurve.advanceSnapshot(
+                    heatData.lastHeatSourceSnapshot, completionOffsetHours
+                )
+            end
+            firedHeated:setHeatData(heatData)
+            firedHeated:updateVisuals()
         end
     end
 
-    if self:shouldNotifyPlayer() then
-        tes3.playSound{
-            soundPath = "ashfall/clayclink.wav",
-        }
+    if firedPottery then
+        firedPottery:setDecals()
+        firedPottery:updateHeat(heatSource)
+    else
+        FiredPottery.updateHeatSimple(newRef, heatSource)
     end
-    common.skills.pottery:exercise(recipe.difficulty * (wasCracked and 0.5 or 1.0))
+
+    if notify then
+        tes3.playSound{ soundPath = "ashfall/clayclink.wav" }
+    end
+    -- Forty basic bricks (one kiln) give the same practice as firing a cup.
+    local experience = recipe.isBasic and 0.25 or recipe.difficulty
+    common.skills.pottery:exercise(experience * (wasCracked and 0.5 or 1.0))
+    return true
 end
 
 ---Get the recipe for this pottery item
@@ -736,7 +624,7 @@ end
 function UnfiredPottery:getFiringTimeHours()
     logger:trace("UnfiredPottery:getFiringTimeHours() called")
     local recipe = self:getRecipe()
-    local firingTime = math.remap(recipe.clayAmount, 1, 2, self.MIN_FIRING_HOURS, self.MAX_FIRING_HOURS)
+    local firingTime = math.remap(math.min(recipe.clayAmount, 2), 1, 2, self.MIN_FIRING_HOURS, self.MAX_FIRING_HOURS)
     logger:trace("Firing time calculated: %s hours (clay amount: %s)", firingTime, recipe.clayAmount)
     return firingTime
 end
@@ -765,8 +653,8 @@ end
 ---Get the break risk level for display
 ---@return string|nil riskName The risk level name, or nil if no risk
 ---@return number[]|nil color The RGB color for the risk level
-function UnfiredPottery:getRiskLabelAndColor()
-    local breakChance = self:calculateDamageChance()
+function UnfiredPottery:getRiskLabelAndColor(source)
+    local breakChance = self:calculateDamageChance(source)
 
     if breakChance <= 0 then
         return nil, nil
@@ -783,102 +671,103 @@ function UnfiredPottery:getRiskLabelAndColor()
     return nil, nil
 end
 
----Return tooltip text for this unfired pottery item
----@return {text: string, color?: number[]}[] labels
-function UnfiredPottery:getTooltips()
-    local labels = {}
-
-    if not self.data.broken then
-
-        -- Dampness state
-        local dampComponent = self:getDampComponent()
-        if dampComponent then
-            local dampness = dampComponent.data.dampness or 0
-            local dampState, dampColor
-            if dampness > 0.5 then
-                dampState = "Damp"
-                dampColor = {0.4, 0.6, 1.0} -- Blue
-            elseif dampness > 0.1 then
-                dampState = "Leather-dry"
-                dampColor = {0.7, 0.7, 0.5} -- Tan
-            else
-                dampState = "Dry"
-                dampColor = {0.9, 0.9, 0.9} -- Light gray
-            end
-            table.insert(labels, {text = dampState, color = dampColor})
-        end
-
-        -- Firing progress
-        local progress = self:getFiringProgress()
-        if progress > 0 then
-            table.insert(labels, {text = string.format("Firing Progress: %.1f%%", progress * 100), color = nil})
-        end
-
-        -- Cracked status
-        local crackedLabel = PotteryTooltips.getCrackedLabel(self.data.cracked, "Cracked!")
-        if crackedLabel then
-            table.insert(labels, crackedLabel)
-        end
-
-        -- Crack/Break risk (if any)
-        local riskName, riskColor = self:getRiskLabelAndColor()
-        if riskName then
-            local riskLabel = self.data.cracked and "Break Risk" or "Crack Risk"
-            table.insert(labels, {text = string.format("%s: %s", riskLabel, riskName), color = riskColor})
-        end
-
-        -- Thermal stress level
-        local thermalStress = self.data.thermalStressAccumulated or 0
-        if thermalStress > 0.01 then
-            local stressLabel, stressColor
-            if thermalStress >= 0.7 then
-                stressLabel = "Extreme Stress"
-                stressColor = {1.0, 0.2, 0.2} -- Bright red
-            elseif thermalStress >= 0.4 then
-                stressLabel = "High Stress"
-                stressColor = {1.0, 0.5, 0.0} -- Orange
-            elseif thermalStress >= 0.15 then
-                stressLabel = "Moderate Stress"
-                stressColor = {1.0, 0.8, 0.0} -- Yellow
-            else
-                stressLabel = "Minor Stress"
-                stressColor = {0.8, 0.8, 0.6} -- Pale yellow
-            end
-            table.insert(labels, {text = stressLabel, color = stressColor})
-        end
-
-        if self.reference then
-        end
-
-        -- Quality
-        local qualityLabel = PotteryTooltips.getQualityLabel(self.data.quality, { includeWhenNil = true })
-        if qualityLabel then
-            table.insert(labels, qualityLabel)
-        end
-
-        --Decoration
-        if self:hasDecoration() then
-            local decoration = Decoration.getDecoration(self.data.decorationId)
-            if decoration then
-                table.insert(labels, PotteryTooltips.getDecorationLabel(decoration))
-            end
-        end
-
-        -- --Temperature TODO: remove
-        -- local currentTemp = self.data.currentTemperature or 0
-        -- table.insert(labels, string.format("Temperature: %.1f", currentTemp))
+local function addDryingLabels(self, labels, contact, hot)
+    local state, color = self:getDampState()
+    if not self.reference then
+        table.insert(labels, { text = state, color = color })
+        return
+    end
+    local dry = self.DAMP_STATE_LEATHER_DRY.threshold
+    local damp = self:getDampComponent()
+    if not damp or (damp.data.dampness or 0) <= dry then
+        table.insert(labels, { text = state, color = color })
+        return
+    end
+    if self:isExposedToRain() then
+        table.insert(labels, { text = "Uncovered · Exposed to rain", color = {1, 0.65, 0.3} })
+        return
     end
 
+    -- Only forecast the next milestone that matters for this piece.
+    local threshold, prefix = dry, "Dry in ~"
+    if self:getRecipe().canDecorate and not self:hasDecoration() and self:getFiringProgress() == 0 then
+        if self:dryEnoughToDecorate() then
+            -- Activation is blocked while the clay is too hot to handle.
+            if not hot then state = "Ready to decorate" end
+        else
+            threshold, prefix = self.DAMP_STATE_DAMP.threshold, "Decorate in ~"
+        end
+    end
+    local now = tes3.getSimulationTimestamp()
+    local nearby = PotteryHeat.nearbySources(self.reference)
+    local contactHeatAt = PotteryHeat.contactCurve(contact, contact, now)
+    local heatAt = PotteryHeat.dryingCurve(contactHeatAt, nearby, nearby, now)
+    local heat = heatAt(0)
+    if heat > 0 and heat <= tuning.damage.safeWetClayHeat then state = state .. " (gentle heat)" end
+    table.insert(labels, { text = state, color = color })
+    local hours = damp:hoursUntil(threshold, heatAt, FIRING_STEP_HOURS)
+    table.insert(labels, prefix .. PotteryTooltips.formatTime(math.max(1 / 60, hours)))
+    table.insert(labels, self:isSheltered() and "Covered" or "Uncovered")
+end
+
+---Return tooltip text for this unfired pottery item
+---@return (string|{text: string, color?: number[]})[] labels
+function UnfiredPottery:getTooltips()
+    local labels = {}
+    if self.data.broken then return labels end
+
+    local required, stage = self:getRequiredHeat()
+    local current = self:getHeatedItem():getCurrentTemperature()
+    local source, kind
+    if self.reference then source, kind = PotteryHeat.getContact(self.reference) end
+    if kind == "weak" then source = nil end
+    local contact = PotteryHeat.snapshotContact(source, kind)
+    local heat = contact and HeatCurve.heatAt(contact, 0) or 0
+    local wet = self:getDampness() > self.DAMP_STATE_LEATHER_DRY.threshold
+    local started = self:getFiringProgress() > 0
+    local hot = current >= Campfire.STAGES.cooking.minTemp
+
+    -- Residual heat still counts toward firing until the piece cools below its threshold.
+    if current >= required or started then
+        local status = stage
+        if current < required then
+            status = heat >= required and "Reheating" or stage .. " paused"
+        elseif heat < required then
+            status = stage .. ", cooling"
+        end
+        local left = PotteryTooltips.formatTime(self:calculateRemainingFiringTime())
+        table.insert(labels, string.format("%s (%s left)", status, left))
+    elseif heat >= required then
+        table.insert(labels, "Heating up")
+    elseif wet or (heat <= 0 and not hot) then
+        addDryingLabels(self, labels, contact, hot)
+    elseif heat > 0 then
+        table.insert(labels, "Needs " .. stage:lower() .. " heat")
+    end
+
+    if hot and current < required and heat < required then
+        table.insert(labels, { text = "Hot", color = Campfire.STAGES.cooking.color })
+    end
+    labels[#labels + 1] = PotteryTooltips.getCrackedLabel(self.data.cracked)
+    local riskName, riskColor = self:getRiskLabelAndColor(source)
+    if riskName then
+        local risk = self.data.cracked and "breakage" or "cracking"
+        table.insert(labels, { text = riskName .. " risk of " .. risk, color = riskColor })
+    elseif wet and heat > tuning.damage.safeWetClayHeat and not self:getRecipe().isBasic then
+        table.insert(labels, { text = "Too hot for damp clay", color = {1, 0.65, 0.3} })
+    end
+
+    labels[#labels + 1] = PotteryTooltips.getQualityLabel(self.data.quality)
+    if self:hasDecoration() then
+        labels[#labels + 1] = PotteryTooltips.getDecorationLabel(Decoration.getDecoration(self.data.decorationId))
+    end
     return labels
 end
 
----Calculate pot quality from temper and player survival skill
+---Start at 10% on unlock. Each point above the requirement adds one percentage point.
 function UnfiredPottery:calculateQuality()
-    local survivalSkill = common.skills.survival.current
-    local skillBonus = math.remap(survivalSkill, 0, 100, 0.0, 0.5)
-    local finalQuality = math.clamp(skillBonus, 0.0, 1.0)
-    logger:trace("Calculated pottery quality: %.2f (survivalSkill: %s)", finalQuality, survivalSkill)
-    return finalQuality
+    local margin = common.skills.pottery.current - self:getRecipe().difficulty
+    return math.clamp((10 + margin) / 100, 0, 1)
 end
 
 --Check if this pottery has a decoration
@@ -895,22 +784,26 @@ function UnfiredPottery:decorate(decorationId)
     end
     logger:debug("Decorating pottery with decoration: %s", decoration.name)
 
-    decoration:consumeIngredients()
+    if not self.reference or self:hasDecoration() then return end
+    local handle = tes3.makeSafeObjectHandle(self.reference)
     tes3.playSound{
         reference = self.reference,
         sound = "corpDRAG"
     }
 
-    timer.start{
-        type = timer.real,
-        duration = 1,
-        callback = function()
-            self.data.decorationId = decorationId
-            self:updateVisuals()
+    local action = tuning.decoration
+    common.helper.fadeTimeOut(action.hoursPassed, action.fadeSeconds, nil, nil, function()
+        if not handle:valid() or not self.reference or self.reference.deleted or self:hasDecoration() then return end
+        if not self:dryEnoughToDecorate() or common.skills.pottery.current < decoration.skillRequirement then return end
+        if not decoration:playerHasIngredients() or not decoration:consumeIngredients() then return end
+        self.data.decorationId = decorationId
+        common.skills.pottery:exercise(decoration.skillRequirement * action.practiceMultiplier)
+        if self.data.cracked then
+            local cracks = PotteryDecals.getCrackDecal(self.data.crackVariant)
+            if cracks then cracks:removeDecal(self.reference.sceneNode) end
         end
-    }
-
-    common.helper.fadeTimeOut(0.2, 2, function() end)
+        self:updateVisuals()
+    end)
 end
 
 function UnfiredPottery:dryEnoughToDecorate()
@@ -931,7 +824,7 @@ end
 function UnfiredPottery:getDampState()
     local dampness = self:getDampness()
     for _, state in ipairs(self.DAMPNESS_STATES) do
-        if dampness >= state.threshold then
+        if dampness > state.threshold or state.threshold == 0 then
             return state.name, state.color
         end
     end
@@ -948,8 +841,10 @@ function UnfiredPottery.createPotteryRef(e)
         orientation = e.orientation,
         cell = e.cell,
     }
+    if not reference then return nil end
     local pottery = UnfiredPottery:new{ reference = reference }
     if not pottery then
+        reference:delete()
         logger:error("Failed to create unfired pottery for objectId: %s", e.objectId)
         return nil
     end
@@ -1003,9 +898,12 @@ function UnfiredPottery.onUiObjectTooltip(e)
     local pottery = UnfiredPottery:new{ item = e.object, itemData = e.itemData, reference = e.reference }
     if pottery then
         local labels = pottery:getTooltips()
-        for _, label in ipairs(labels) do
-            common.helper.addLabelToTooltip(e.tooltip, label.text, label.color)
+        -- The native tooltip prepends each line. Keep progress directly under the name.
+        for i = 1, math.floor(#labels / 2) do
+            local j = #labels - i + 1
+            labels[i], labels[j] = labels[j], labels[i]
         end
+        PotteryTooltips.addLabelsToTooltip(e.tooltip, labels)
     end
 end
 
@@ -1051,7 +949,7 @@ function UnfiredPottery.onActivate(e)
                         DecorationMenu:new{
                             title = "Decoration",
                             potteryItemId = pottery.item.id,
-                            decorations = table.values(Decoration.registeredDecorations, function(a, b) return a.name < b.name end),
+                            decorations = Decoration.getDecorationsInOrder(),
                             okayCallback = function(results)
                                 if results.selectedDecorationId then
                                     pottery:decorate(results.selectedDecorationId)
@@ -1066,23 +964,14 @@ function UnfiredPottery.onActivate(e)
                         and not pottery:hasDecoration()
                 end,
                 tooltipDisabled = function()
-                    local text = ""
-                    if pottery:hasDecoration() then
-                        text = "Already decorated"
-                    end
-                    if not pottery:dryEnoughToDecorate() then
-                        text = "Too damp to decorate"
-                    end
-                    return {
-                        text = text
-                    }
+                    return { text = pottery:hasDecoration() and "Already decorated" or "Too damp" }
                 end
             },
             {
                 text = "Pick Up",
                 callback = function()
                     timer.delayOneFrame(function()
-                        common.helper.pickUp(e.target, true)
+                        common.helper.pickUpToInventory(e.target, true)
                     end)
                 end
             }

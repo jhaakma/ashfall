@@ -1,4 +1,5 @@
 local common = require ("mer.ashfall.common.common")
+local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
 local foodConfig = common.staticConfigs.foodConfig
 
 ---@return tes3reference[]
@@ -28,7 +29,12 @@ return {
            #(nearbyCompanions) > 0
         )
     end,
+    enableRequirements = function(reference)
+        return not LiquidContainer.requiresServingFromReference(reference)
+    end,
+    tooltipDisabled = { text = common.messages.serveBeforeEating },
     callback = function(reference)
+        if LiquidContainer.requiresServingFromReference(reference) then return end
         local nearbyCompanions = getNearbyCompanions()
         if #nearbyCompanions == 0 then return end
         local maxAvailable = math.min(reference.data.waterAmount, 25 * #nearbyCompanions)

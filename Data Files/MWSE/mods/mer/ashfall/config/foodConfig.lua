@@ -23,8 +23,15 @@ function this.getFoodTypeResolveMeat(obj)
     return foodType
 end
 
-function this.getNutrition(obj)
-    return this.nutrition[this.getFoodType(obj)]
+local nutritionMultipliers = {
+    ingred_bread_01 = 2,
+}
+
+function this.getNutrition(obj, foodType)
+    local nutrition = this.nutrition[foodType or this.getFoodType(obj)]
+    if nutrition then
+        return nutrition * (nutritionMultipliers[obj.id:lower()] or 1)
+    end
 end
 
 function this.getNutritionForFoodType(foodType)
@@ -59,7 +66,7 @@ function this.getFoodData(obj, resolveMeat)
     if not foodType then return nil end
     return {
         foodType = foodType,
-        nutrition = this.getNutritionForFoodType(foodType),
+        nutrition = this.getNutrition(obj, foodType),
         grillValues = this.getGrillValuesForFoodType(foodType),
         stewBuff = this.getStewBuffForFoodType(foodType)
     }

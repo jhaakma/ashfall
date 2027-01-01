@@ -7,6 +7,7 @@
 local this = {}
 local common = require("mer.ashfall.common.common")
 local HeatUtil = require("mer.ashfall.heat.HeatUtil")
+local HeatCurve = require("mer.ashfall.heat.HeatCurve")
 local staticConfigs = common.staticConfigs
 local ReferenceController = require("mer.ashfall.referenceController")
 local Activator = require("mer.ashfall.activators.Activator")
@@ -100,7 +101,7 @@ local function getDistance(ref)
 end
 
 local function getHeatAtDistance(maxHeat, distance)
-    return math.remap( distance, maxDistance, 0,  0, maxHeat )
+    return HeatCurve.atDistance(maxHeat, distance, maxDistance)
 end
 
 --[[
@@ -117,30 +118,25 @@ local totalHeat = 0
 local closeEnough
 
 local function doCampfireHeat(ref)
-
-    local isValid, distance = common.helper.getPlayerNearLitCampfire{
+    local litNearby, distance = common.helper.getPlayerNearLitCampfire{
         reference = ref,
         maxDistance = maxDistance
     }
-    if isValid then
-        --For survival skill
-        common.data.nearCampfire = true
-        local fuel = HeatUtil.getHeat(ref)
-        local isNegativeHeat = fuel < 0
-        fuel = math.abs(fuel)
-        local heatAtMaxDistance = math.clamp(math.remap(fuel, 0, 10, 0, 60), 0, 60)
-        checkWarmHands()
-        if warmingHands then
-            heatAtMaxDistance = heatAtMaxDistance * warmHandsBonus
-        end
-        local heatAtThisDistance = getHeatAtDistance(heatAtMaxDistance, distance)
-        if isNegativeHeat then
-            heatAtThisDistance = -heatAtThisDistance
-        end
-        totalHeat = totalHeat + heatAtThisDistance
-
+    local heat
+    if litNearby then
+        common.data.nearCampfire = true -- For survival skill
         closeEnough = true
+        heat = HeatUtil.getHeat(ref)
+        checkWarmHands()
+    else
+        return
     end
+
+    local heatAtSource = math.clamp(heat * 6, -60, 60)
+    if litNearby and warmingHands then
+        heatAtSource = heatAtSource * warmHandsBonus
+    end
+    totalHeat = totalHeat + getHeatAtDistance(heatAtSource, distance)
 end
 
 local function doFlameHeat(ref)

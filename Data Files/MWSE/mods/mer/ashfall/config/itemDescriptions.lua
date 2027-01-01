@@ -17,6 +17,7 @@ local itemDescriptions = {
     ashfall_kettle_06 = "A small kettle of simple construction. Use at a campfire to brew tea." ,
     ashfall_kettle_07 = "An kettle made of limeware. Use at a campfire to brew tea." ,
     ashfall_kettle_08 = "A small traditional teapot with wooden handle. Use at a campfire to brew tea." ,
+    ashfall_teapot_clay_01 = "Set this teapot on a hot grill to brew tea.",
     ashfall_kettle_09 = "A small redware teapot. Use at a campfire to brew tea." ,
 
     --grills

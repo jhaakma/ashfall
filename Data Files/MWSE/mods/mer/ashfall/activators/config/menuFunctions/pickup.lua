@@ -1,4 +1,9 @@
 local common = require ("mer.ashfall.common.common")
+local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
+
+local function canPickUp(reference)
+    return not LiquidContainer.isPickupBlockedByWater(reference)
+end
 
 return {
     text = "Pick Up",
@@ -8,6 +13,8 @@ return {
         return reference.data.utensilId == nil
             and common.staticConfigs.bottleList[reference.object.id:lower()] ~= nil
     end,
+    enableRequirements = canPickUp,
+    tooltipDisabled = { text = "Empty the container before picking it up." },
     tooltip = function()
         return common.helper.showHint(string.format(
             "You can pick this up directly by holding %s and activating.",
@@ -18,7 +25,10 @@ return {
         local safeRef = tes3.makeSafeObjectHandle(reference)
         timer.delayOneFrame(function()
             if safeRef and safeRef:valid() then
-                common.helper.pickUp(reference, true)
+                local target = safeRef:getObject()
+                if canPickUp(target) then
+                    common.helper.pickUpToInventory(target, true, canPickUp)
+                end
             end
         end)
     end

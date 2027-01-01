@@ -40,8 +40,60 @@ interop.registerWaterContainers({
 
     ashfall_clay_cup_01 = {
         capacity = 25,
-        waterMaxScale = 1.3,
-        waterMaxHeight = 2.2,
+        canReheat = true,
+        waterMaxScale = 1.17,
+        waterMaxHeight = 3.5,
+    },
+    ashfall_clay_cup_hand = {
+        capacity = 25,
+        canReheat = true,
+        waterMaxScale = 1.17,
+        waterMaxHeight = 3.5,
+    },
+    ashfall_clay_gob_01 = {
+        capacity = 25,
+        canReheat = true,
+        waterMaxScale = 1.6,
+        waterMaxHeight = 4.4,
+    },
+    ashfall_clay_gob_hand = {
+        capacity = 25,
+        canReheat = true,
+        waterMaxScale = 1.6,
+        waterMaxHeight = 4.4,
+    },
+    ashfall_clay_bowl_01 = {
+        capacity = 60,
+        holdsStew = true,
+        waterMaxScale = 1.55,
+        waterMaxHeight = 4,
+    },
+    ashfall_clay_bowl_wheel = {
+        capacity = 60,
+        holdsStew = true,
+        waterMaxScale = 1.55,
+        waterMaxHeight = 4,
+    },
+    ashfall_clay_flask_01 = {
+        capacity = 90,
+        waterScales = { 1, 1.26, 0.52, 0.40 },
+        waterMaxHeight = 18,
+    },
+    ashfall_clay_flask_hand = {
+        capacity = 90,
+        waterScales = { 1, 1.26, 0.52, 0.40 },
+        waterMaxHeight = 18,
+    },
+    ashfall_clay_jug_01 = {
+        capacity = 200,
+        waterScales = { 1, 1.42, 1.35, 0.75 },
+        waterMaxHeight = 18,
+    },
+    ashfall_amphora_clay_01 = {
+        capacity = 300,
+        emptyToPickUp = true,
+        waterScales = { 1.51, 2.39, 2.46, 1.08 },
+        waterMaxHeight = 30,
     },
 
     t_nor_drinkinghorn_01 = { capacity = 30 },

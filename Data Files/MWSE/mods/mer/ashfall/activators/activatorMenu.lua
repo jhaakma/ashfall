@@ -3,6 +3,7 @@ local logger = common.createLogger("campfireMenu")
 local itemTooltips = require("mer.ashfall.ui.itemTooltips")
 local ActivatorController = require "mer.ashfall.activators.activatorController"
 local CampfireUtil = require("mer.ashfall.camping.campfire.CampfireUtil")
+local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
 --[[
     No longer just for campfires!
 
@@ -126,8 +127,13 @@ event.register("Ashfall:ActivatorActivated",onActivatorActivated)
 
 
 event.register("activate", function(e)
-    if tes3ui.menuMode() then return end
-    if common.helper.isModifierKeyPressed() then return end
+    if tes3ui.menuMode() or common.helper.isModifierKeyPressed() then
+        if e.activator == tes3.player and LiquidContainer.isPickupBlockedByWater(e.target) then
+            tes3ui.showNotifyMenu("Empty the container before picking it up.")
+            return false
+        end
+        return
+    end
     local hasWater = e.target.data and e.target.data.waterAmount and e.target.data.waterAmount > 0
     local isUtensil = CampfireUtil.isUtensil(e.target)
     if isUtensil or hasWater then

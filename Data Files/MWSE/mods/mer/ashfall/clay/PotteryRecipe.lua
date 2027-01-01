@@ -8,15 +8,30 @@ local defaultPotteryRecipeValues = {
     difficulty = 10,
 }
 
+---@class Ashfall.PotteryIconAngles
+---@field x? number Tilt in degrees
+---@field y? number Roll in degrees
+---@field z? number Turn in degrees
+
+---@class Ashfall.PotteryIconOrientation : Ashfall.PotteryIconAngles
+---@field raw? Ashfall.PotteryIconAngles Override individual angles for the raw mesh
+---@field fired? Ashfall.PotteryIconAngles Override individual angles for the fired mesh
+
 ---This class handles the registration and management of pottery recipes
 ---@class Ashfall.PotteryRecipe.data
 ---@field name string The name displayed when choosing a pottery item to craft
 ---@field id string The item ID of the pottery item before firing
+---@field shape? string Shared selector key for hand and wheel variants of the same shape
+---@field rawBrokenId? string Optional break activator for raw pottery with a distinct shatter mesh
 ---@field brokenId? string The ID of the activator used when the pottery breaks
 ---@field firedItemId? string The item ID of the pottery item after firing
+---@field iconOrientation? Ashfall.PotteryIconOrientation Rotation relative to the icon camera
+---@field previewPitchOffset? number Additional shaping-menu preview tilt in degrees
+---@field largeCracks? boolean Use the larger fracture patterns for this vessel
+---@field maxSteepness? number Placement slope limit in radians for the raw and fired items. Zero keeps them upright.
 ---@field isBasic? boolean If true, fired items skip FiredPottery data (no cracks/decoration/damage); heat data may be kept only until pickup
----@field clayAmount number (Default: 1) The amount of clay required to make the pottery item. Small items: 1, large items: 2
----@field animationMesh? string Path to the mesh used for the pottery animation. Required if crafting method is "wheel"
+---@field clayAmount number (Default: 1) The amount of clay required to shape the pottery item
+---@field animationMesh? string Path to the shaping mesh. Required for wheel shaping and used for visible hand shaping.
 ---@field craftingMethod? "hand"|"wheel"|"none" (Default: "wheel") The method used to craft the pottery item
 ---@field breakResistance? number (Default: 0.0) A value from 0.0 to 1.0 representing how resistant the item is to breaking during firing. 0.0 = always breaks, 1.0 = never breaks
 ---@field difficulty? number (Default: 10) A value between 1 and 100 representing the difficulty of crafting this item. Determines pottery skill requirement, progress gained on crafting/firing, damage chance, and value of resulting item
@@ -39,9 +54,35 @@ local PotteryRecipe = {
 ---Registers a pottery recipe
 ---@param data Ashfall.PotteryRecipe.data
 function PotteryRecipe.registerRecipe(data)
-    PotteryRecipe.registeredRecipes[data.id:lower()] = PotteryRecipe:new(data)
+    local recipe = PotteryRecipe:new(data)
+    -- Older plugins contain the raw flask but no fired vessel.
+    if not tes3.getObject(recipe.id) or not tes3.getObject(recipe.firedItemId) then
+        logger:warn("Skipping pottery recipe %s. Check that Ashfall.esp is up to date.", recipe.id)
+        return
+    end
+    for _, field in ipairs{ "brokenId", "rawBrokenId" } do
+        local id = recipe[field]
+        if id and not tes3.getObject(id) then
+            logger:warn("Skipping pottery recipe %s. Its %s record (%s) is missing.", recipe.id, field, id)
+            return
+        end
+    end
+    PotteryRecipe.registeredRecipes[data.id:lower()] = recipe
+    if data.rawBrokenId then
+        PotteryRecipe.registeredBrokenActivators[data.rawBrokenId:lower()] = true
+    end
     if data.brokenId then
         PotteryRecipe.registeredBrokenActivators[data.brokenId:lower()] = true
+    end
+    if recipe.maxSteepness ~= nil then
+        local positioning = require("CraftingFramework.components.PositioningConfig")
+        local drop = include("mer.justDropIt")
+        for _, id in ipairs{ recipe.id, recipe.firedItemId } do
+            positioning.register{ id = id, maxSteepness = recipe.maxSteepness }
+            if drop and drop.registerItem then
+                drop.registerItem{ id = id, maxSteepness = math.deg(recipe.maxSteepness) }
+            end
+        end
     end
     logger:debug("Registered pottery recipe for item: %s", data.id)
 end
@@ -140,8 +181,7 @@ function PotteryRecipe:canCraft()
         logger:warn("No player reference found when checking pottery recipe craftability")
         return false
     end
-    local bushcraftingSkill = common.skills.bushcrafting.current
-    return bushcraftingSkill >= self.difficulty
+    return common.skills.pottery.current >= self.difficulty
 end
 
 ---Get the raw pottery item

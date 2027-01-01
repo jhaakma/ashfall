@@ -1,7 +1,7 @@
 local common = require("mer.ashfall.common.common")
 local logger = common.createLogger("Temper")
 local Decals = require("mer.ashfall.clay.Visuals.PotteryDecals")
-local CraftingFramework = require("CraftingFramework")
+local Ingredients = require("mer.ashfall.clay.Ingredients")
 local ItemInstance = require("CraftingFramework.carryableContainers.components.ItemInstance")
 local PotteryTooltips = require("mer.ashfall.clay.PotteryTooltips")
 
@@ -114,13 +114,18 @@ function Temper.isTempered(e)
     return tempered and tempered:hasTemper()
 end
 
----Return how much temper player has in inventory
+---Return how much temper the player can use from nearby sources.
 ---@return number
 function Temper.getPlayerTemperCount()
-    return CraftingFramework.CarryableContainer.getItemCount{
-        reference = tes3.player,
-        item = Temper.temperId
-    }
+    return Ingredients.getCount(Temper.temperId)
+end
+
+---Only charge for temper when the clay is still available to work.
+---@param count number
+---@return boolean
+function Temper.consume(count)
+    local receipt = Ingredients.withdraw(Temper.temperId, count)
+    return receipt ~= nil, receipt
 end
 
 ---@param e referenceActivatedEventData

@@ -128,15 +128,18 @@ function DestructionManager.enableHarvestable(reference)
     logger:debug("Enabling Disabled Harvestable: %s", reference.id)
 
     -- Reset nodes to original state
-    for _, nodeName in ipairs{"ASHFALL_TREEFALL", "ASHFALL_STUMP"} do
-        local node = reference.sceneNode:getObjectByName(nodeName)
-        if node then
-            local parent = node.parent
-            parent:detachChild(node)
-            local originalNode = tes3.loadMesh(reference.object.mesh, false):getObjectByName(nodeName)
-            parent:attachChild(originalNode)
-            originalNode.appCulled = false
-            parent:update()
+    local sceneNode = reference.sceneNode
+    if sceneNode then
+        for _, nodeName in ipairs{"ASHFALL_TREEFALL", "ASHFALL_STUMP"} do
+            local node = sceneNode:getObjectByName(nodeName)
+            if node then
+                local parent = node.parent
+                parent:detachChild(node)
+                local originalNode = tes3.loadMesh(reference.object.mesh, false):getObjectByName(nodeName)
+                parent:attachChild(originalNode)
+                originalNode.appCulled = false
+                parent:update()
+            end
         end
     end
 
@@ -151,19 +154,38 @@ function DestructionManager.enableHarvestable(reference)
         }
     end
 
-    reference:enable()
+    if reference.disabled and not reference:enable() then return end
     reference.data.ashfallDestroyedHarvestable = nil
+    DestructionManager.destroyedHarvestables:removeReference(reference)
 end
 
----Updates disabled harvestables, respawning them if player is far enough away
-function DestructionManager.updateDisabledHarvestables()
-    DestructionManager.destroyedHarvestables:iterate(function(reference)
-        if reference.cell == tes3.player.cell then
-            if reference.position:distance(tes3.player.position) > CONSTANTS.RESPAWN_DISTANCE then
+local function isTree(reference)
+    local activator = Activator.getForReference(reference)
+    return activator and (activator.type == "woodSource" or activator.type == "resinSource")
+end
+
+---Respawn felled trees even across cell boundaries or when their scene nodes unload.
+function DestructionManager.updateDisabledHarvestables(treesOnly)
+    local player = tes3.player
+    if not player or not player.cell then return end
+    local registry = DestructionManager.destroyedHarvestables
+    for reference in pairs(registry.references) do
+        if reference.deleted or not registry:isReference(reference) then
+            registry:removeReference(reference)
+        elseif reference.cell then
+            local sameCell = reference.cell == player.cell
+            local farEnough = reference.position:distance(player.position) > CONSTANTS.RESPAWN_DISTANCE
+            if isTree(reference) then
+                -- An interior and any other cell use different coordinate spaces.
+                local differentSpace = not sameCell and (reference.cell.isInterior or player.cell.isInterior)
+                if reference.disabled and (differentSpace or farEnough) then
+                    DestructionManager.enableHarvestable(reference)
+                end
+            elseif treesOnly ~= true and sameCell and reference.sceneNode and farEnough then
                 DestructionManager.enableHarvestable(reference)
             end
         end
-    end)
+    end
 end
 
 ---Disables a harvestable and triggers demolish animation

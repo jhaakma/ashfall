@@ -7,8 +7,10 @@
 local LiquidContainer = require "mer.ashfall.liquid.LiquidContainer"
 local thirstController = require("mer.ashfall.needs.thirstController")
 local common = require("mer.ashfall.common.common")
-local logger = common.createLogger("waterController")
 local config = require("mer.ashfall.config").config
+local TileDropper = require("CraftingFramework").TileDropper
+
+local logger = common.createLogger("waterController")
 local foodConfig = common.staticConfigs.foodConfig
 local teaConfig = common.staticConfigs.teaConfig
 
@@ -182,29 +184,37 @@ event.register("Ashfall:ActivateButtonPressed", checkDrinkRain )
 
 
 --Player activates a bottle with water in it
-local function doDrinkWater(bottleData)
-    local serving = config.enableThirst and math.min(100, thirst:getValue()) or common.staticConfigs.DEFAULT_DRINK_AMOUNT
-    local thisSipSize = math.min(serving, bottleData.waterAmount)
+local function doDrinkWater(source)
+    if source:requiresTeaServing() then return end
 
-    local amountDrank = thirstController.drinkAmount{amount = thisSipSize, waterType = bottleData.waterType}
+    local serving = config.enableThirst and math.min(100, thirst:getValue()) or common.staticConfigs.DEFAULT_DRINK_AMOUNT
+    local thisSipSize = math.min(serving, source.waterAmount)
+
+    local amountDrank = thirstController.drinkAmount{amount = thisSipSize, waterType = source.waterType}
     amountDrank = math.min(thisSipSize, amountDrank)
-    local isTea = teaConfig.teaTypes[bottleData.waterType]
-    local teaIsBrewed = bottleData.teaProgress and bottleData.teaProgress >= 100
-    if amountDrank > 0 and isTea and teaIsBrewed then
-        event.trigger("Ashfall:DrinkTea", { teaType = bottleData.waterType, amountDrank = amountDrank, heat = bottleData.waterHeat})
+    if amountDrank > 0 and source:isBrewedTea() then
+        event.trigger("Ashfall:DrinkTea", { teaType = source.waterType, amountDrank = amountDrank, heat = source.data.waterHeat})
     end
-    --Reduce liquid in bottleData
-    local liquidContainer = LiquidContainer.createFromData(bottleData)
-    if liquidContainer then
-        liquidContainer:setPlaySound(false)
-        liquidContainer:reduce(amountDrank)
-    end
+    source:setPlaySound(false)
+    source:reduce(amountDrank)
 end
 
 local function getIsPotion(e)
     return e.item.objectType == tes3.objectType.alchemy
         and not foodConfig.getFoodType(e.item)
         and not mwscript.getScript() ---@diagnostic disable-line
+end
+
+local pendingCursorReturn
+
+local function getQuickEquipKey()
+    local runtime = mwse.activeLuaMods and mwse.activeLuaMods["mer.shiftequip"]
+    if not runtime or not runtime.initialized then return end
+    local quickEquip = mwse.loadConfig("shiftEquip", {
+        enabled = true,
+        hotkey = { keyCode = tes3.scanCode.lAlt },
+    })
+    if quickEquip.enabled then return quickEquip.hotkey.keyCode end
 end
 
 ---@param e equipEventData
@@ -230,11 +240,57 @@ local function drinkFromContainer(e)
         local source = LiquidContainer.createFromInventory(e.item, e.itemData)
         if not source then logger:error("Could not create liquid container from inventory") return end
 
+        local inventory = tes3ui.menuMode() and tes3ui.findMenu("MenuInventory")
+        if inventory and not inventory.visible then inventory = nil end
+        local item, itemData = e.item, e.itemData
+        local function consume(action)
+            local previousAmount = source.waterAmount
+            action()
+            if not inventory or source.waterAmount >= previousAmount then return end
+
+            -- Native equip releases the held vessel. Re-select its tile after the click completes.
+            local quickEquipKey = getQuickEquipKey()
+            local function restoreCursor()
+                if pendingCursorReturn ~= restoreCursor then return end
+                if not tes3ui.menuMode() or tes3ui.findMenu("MenuInventory") ~= inventory
+                    or not inventory.visible or tes3ui.getCursorTile() then
+                    pendingCursorReturn = nil
+                    return
+                end
+                -- Quick Equip treats the synthetic click as another equip while its key is down.
+                if quickEquipKey and tes3.worldController.inputController:isKeyDown(quickEquipKey) then
+                    timer.frame.delayOneFrame(restoreCursor)
+                    return
+                end
+                pendingCursorReturn = nil
+                for _, entry in ipairs(TileDropper.getInventoryTiles()) do
+                    local tile = entry.tile
+                    if tile.item == item and tile.itemData == itemData and tile.count == 1
+                        and not tile.isEquipped then
+                        entry.element:triggerEvent("mouseClick")
+                        TileDropper.resetTiles()
+                        return
+                    end
+                end
+            end
+            pendingCursorReturn = restoreCursor
+            timer.frame.delayOneFrame(restoreCursor)
+        end
+
+        local function drink()
+            doDrinkWater(source)
+        end
+
+        local function eat()
+            if source.requiresServing then return end
+            event.trigger("Ashfall:eatStew", { data = itemData.data })
+        end
+
         local doPrompt
         if isStew then
-            doPrompt = hungerFull and thirstFull
+            doPrompt = source.requiresServing or (hungerFull and thirstFull)
         else
-            doPrompt = thirstFull
+            doPrompt = source:requiresTeaServing() or thirstFull
         end
         if tes3.worldController.inputController:isKeyDown(config.modifierHotKey.keyCode) then
             doPrompt = true
@@ -250,14 +306,20 @@ local function drinkFromContainer(e)
             local message = string.format("%s (%d/%d)", waterName, currentAmount, maxAmount)
             tes3ui.showMessageMenu{
                 message = message,
+                leaveMenuMode = not inventory,
                 buttons = {
                     {
                         text = "Drink",
                         showRequirements = function()
                             return source:getLiquidType() ~= "stew"
                         end,
+                        enableRequirements = function()
+                            return not source:requiresTeaServing()
+                        end,
+                        ---@diagnostic disable-next-line
+                        tooltipDisabled = { text = common.messages.serveBeforeDrinkingTea },
                         callback = function()
-                            doDrinkWater(e.itemData.data)
+                            consume(drink)
                         end
                     },
                     {
@@ -266,14 +328,15 @@ local function drinkFromContainer(e)
                             return source:getLiquidType() == "stew"
                         end,
                         enableRequirements = function()
-                            return source:isCookedStew()
+                            return not source.requiresServing and source:isCookedStew()
                         end,
                         ---@diagnostic disable-next-line
                         tooltipDisabled = {
-                            text = "You must finish cooking the stew."
+                            text = source.requiresServing and common.messages.serveBeforeEating
+                                or "You must finish cooking the stew."
                         },
                         callback = function()
-                            event.trigger("Ashfall:eatStew", { data = e.itemData.data})
+                            consume(eat)
                         end
                     },
                     {
@@ -320,13 +383,8 @@ local function drinkFromContainer(e)
                 },
                 cancels = true,
             }
-        --If water is dirty, give option to drink or empty
         else
-            if e.itemData.data.stewLevels then
-                event.trigger("Ashfall:eatStew", { data = e.itemData.data})
-            else
-                doDrinkWater(e.itemData.data)
-            end
+            consume(isStew and eat or drink)
         end
     end
 end

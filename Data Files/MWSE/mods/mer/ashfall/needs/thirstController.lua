@@ -211,26 +211,12 @@ end
 function this.playerHasFillableContainers(source)
     source = source or LiquidContainer.createInfiniteWaterSource()
     for _, stack in pairs(common.helper.getInventory()) do
-        --Check if stack is a water container
-        local bottleData = this.getBottleData(stack.object.id)
-        if bottleData then
-            --get itemData/variables of the stack
-            logger:trace("Found a bottle")
-            if stack.variables then
-                logger:trace("Has data")
-                if #stack.variables < stack.count then
-                    logger:trace("Some bottles have no data")
-                    return true
-                end
-                --check each bottle if water from the source can transfer to it
-                for _, itemData in pairs(stack.variables) do
-                    if this.canTransferFilter(source, stack.object, itemData) then return true end
-                end
-            else
-                --no itemData means empty bottle
-                logger:trace("no variables")
-                return true
-            end
+        local variables = stack.variables
+        if (not variables or #variables < stack.count) and this.canTransferFilter(source, stack.object) then
+            return true
+        end
+        for _, itemData in pairs(variables or {}) do
+            if this.canTransferFilter(source, stack.object, itemData) then return true end
         end
     end
     return false
@@ -271,6 +257,7 @@ function this.fillContainer(params)
                     }
                     if not to then logger:error("Could not create liquid container from inventory item") return end
                     this.callWaterMenuAction(function()
+                        if not to:isFillLocationValid() then return end
                         --Empty dirty water first if filling from infinite water source
                         if source:isInfinite() and to:getLiquidType() == "dirty" then
                             logger:debug("Removing dirty water when filling from infinite clean source")

@@ -4,9 +4,8 @@ local DropConfig = {
         "tea"
     },
     node = {
-        WHEEL = {
-            "attachClay"
-        },
+        ASHFALL_FLOUR_PILE = { "makeDough", useDropCursor = true },
+        ASHFALL_OVEN = { "firewood", "douse", "lightFire" },
         ASHFALL_KILN = {
             "firewood",
             "douse",

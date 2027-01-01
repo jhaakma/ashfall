@@ -2,7 +2,7 @@ local common = require ("mer.ashfall.common.common")
 local skillsConfig = require("mer.ashfall.config.skillConfigs")
 local logger = common.createLogger("cooking")
 local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
-local CampfireUtil = require("mer.ashfall.camping.campfire.CampfireUtil")
+local HeatCurve = require("mer.ashfall.heat.HeatCurve")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 local HeatUtil = require("mer.ashfall.heat.HeatUtil")
 local foodConfig = common.staticConfigs.foodConfig
@@ -24,14 +24,6 @@ end
 local function calculateCookWeightModifier(ingredObject)
     return math.clamp(math.remap(ingredObject.weight, 1, 2, 1, 0.5), 0.25, 4.0)
 end
-
-local function resetCookingTime(ingredRef)
-    if not common.helper.isStack(ingredRef) and ingredRef.data then
-        ingredRef.data.lastCookUpdated = nil
-    end
-end
-
-
 
 local function addGrillPatina(campfire,interval)
     if campfire.sceneNode and campfire.data.grillId then
@@ -137,7 +129,7 @@ end
 ---@param e { reference: tes3reference, burnChanceMultiplier: number, showMessage: boolean }
 local function attemptCook(e)
     local burnChanceMultiplier = e.burnChanceMultiplier or 1
-    local showMessage = e.showMessage or true
+    local showMessage = e.showMessage ~= false
     if checkIfBurned(burnChanceMultiplier) then
         doBurn(e.reference, showMessage)
     else
@@ -146,144 +138,103 @@ local function attemptCook(e)
 end
 
 
-local function startCookingIngredient(ingredient, timestamp)
-    if ingredient.data.grillState == "burnt" then
-        logger:trace("Already burnt")
-        return
+-- Fuel is updated independently of ingredients. After a wait the fire
+-- may already be out. Use the previous sample until the next timestamp.
+local function advanceGrilling(ref, fire, snapshot, hours)
+    if hours <= 0 then return end
+    local data = ref.data
+    local weight = calculateCookWeightModifier(ref.object)
+    local limit = hungerController.getBurnLimit()
+    local amount = (data.cookedAmount or 0) + (ref.tempData.ashfallOvercook or 0)
+    local elapsed = 0
+    -- Do not round the last fraction of a log down to zero during a long wait.
+    if not snapshot.isInfinite and snapshot.burnPerHour > 0 then
+        hours = math.min(hours, snapshot.fuelLevel / snapshot.burnPerHour)
     end
-    if ingredient.data.preventBurning then
-        logger:trace("Prevent burning")
-        return
+    -- The midpoint gives the exact average for a steadily declining fire.
+    -- Short slices also follow bellows decay, the cooking speed cap and burnout.
+    while elapsed < hours and amount < limit do
+        local dt = math.min(0.025, hours - elapsed)
+        local heat = HeatCurve.heatAt(snapshot, elapsed + dt / 2)
+        if heat <= 0 then break end
+        amount = amount + dt * calculateCookMultiplier(heat) * weight
+        elapsed = elapsed + dt
     end
-    timestamp = timestamp or tes3.getSimulationTimestamp()
-    ingredient.data.lastCookUpdated = timestamp
-
-    local difference = timestamp - ingredient.data.lastCookUpdated
-    --only show message if enough time has passed
-    local justChangedCell = difference > 0.01
-    if not justChangedCell then
-        local message = string.format("%s begins to cook.", ingredient.object.name)
-        tes3.messageBox{ message = message }
+    -- Inventory bars and resale prices expect 0–100. Track extra exposure
+    -- separately for as long as the cooked item stays on this grill.
+    data.cookedAmount = math.min(amount, 100)
+    ref.tempData.ashfallOvercook = amount > 100 and amount - 100 or nil
+    local showMessage = hours <= 0.01
+    if amount >= limit then
+        doBurn(ref, showMessage)
+    elseif amount >= 100 and data.grillState ~= "cooked" then
+        attemptCook{
+            reference = ref,
+            burnChanceMultiplier = getGrillBurnChanceMultiplier(fire) * getSurvivalBurnChanceMultiplier(),
+            showMessage = showMessage,
+        }
     end
-    tes3.playSound{ sound = "potion fail", pitch = 0.8, reference = ingredient }
 end
 
+---@param ref tes3reference
+local function updateGrillFoodHeatSource(ref)
+    if not ref.supportsLuaData then return end
+    local temp = ref.tempData
+    local previous = temp.ashfallGrillHeat
+    local fire = common.helper.getHeatFromBelow(ref, "strong")
+    if not fire and not previous then return end
+    if fire ~= temp.ashfallHeatSource then temp.ashfallOvercook = nil end
+    local data = ref.data
+    if previous and fire and temp.ashfallHeatSource == fire
+        and not data.preventBurning and data.grillState ~= "burnt" then
+        advanceGrilling(ref, fire, previous, tes3.getSimulationTimestamp() - previous.timestamp)
+    end
 
----@param ingredReference tes3reference
-local function updateGrillFoodHeatSource(ingredReference)
-    local campfire = common.helper.getHeatFromBelow(ingredReference, "strong")
-    local heat = campfire and HeatUtil.getHeat(campfire)
-    if campfire and Campfire.isHeatAtOrAboveStage(heat, Campfire.STAGES.cooking) then
-        --If you placed a stack, return all but one to the player
-        if common.helper.isStack(ingredReference) then
-            logger:debug("Returning grill food stack to player")
-            local count = ingredReference.attachments.variables.count
-            ---@diagnostic disable-next-line
-            mwscript.addItem{ reference = tes3.player, item = ingredReference.object, count = (count - 1) }
-            ingredReference.attachments.variables.count = 1
-            event.trigger("Ashfall:registerReference", { reference = ingredReference})
+    local heat = fire and HeatUtil.getHeat(fire) or 0
+    if heat <= 0 or data.preventBurning or data.grillState == "burnt" then
+        temp.ashfallHeatSource = nil
+        temp.ashfallGrillHeat = nil
+        temp.ashfallOvercook = nil
+    else
+        if common.helper.isStack(ref) then
+            local count = ref.attachments.variables.count
+            mwscript.addItem{ reference = tes3.player, item = ref.object, count = count - 1 }
+            ref.attachments.variables.count = 1
+            event.trigger("Ashfall:registerReference", { reference = ref })
             tes3ui.forcePlayerInventoryUpdate()
         end
-        if ingredReference.tempData.ashfallHeatSource ~= campfire then
-            logger:debug("Setting grill food heat source to %s", campfire)
-            ingredReference.tempData.ashfallHeatSource = campfire
-            startCookingIngredient(ingredReference)
-        end
-    else
-        --clear heat source
-        local hasHeatSourrce = ingredReference.supportsLuaData
-            and ingredReference.tempData
-            and ingredReference.tempData.ashfallHeatSource
-        if hasHeatSourrce then
-            ingredReference.tempData.ashfallHeatSource = nil
-        end
-    end
-end
-
----@param ingredReference tes3reference
-local function grillFoodItem(ingredReference)
-    local timestamp = tes3.getSimulationTimestamp()
-    ---@type tes3reference|nil|false
-    local campfire = ingredReference.supportsLuaData
-        and ingredReference.tempData.ashfallHeatSource
-    local heat = campfire and math.max(0, HeatUtil.getHeat(campfire))
-    if campfire then
-        if Campfire.isHeatAtOrAboveStage(heat, Campfire.STAGES.cooking) then
-            if ingredReference.data.lastCookUpdated == nil then
-                startCookingIngredient(ingredReference)
-                return
-            end
-
-            ingredReference.data.lastCookUpdated = ingredReference.data.lastCookUpdated or timestamp
-            ingredReference.data.cookedAmount = ingredReference.data.cookedAmount or 0
-
-            local difference = timestamp - ingredReference.data.lastCookUpdated
-            local justChangedCell = difference > 0.01
-
-            --addGrillPatina(campfire, difference)
-            ingredReference.data.lastCookUpdated = timestamp
-
-            local heatStage = Campfire.getStageForHeat(heat)
-
-            logger:trace("Cooking heat: %s", heat)
-
-            -- Check if heat meets cooking stage requirements
-            if Campfire.isHeatBelowStage(heat, Campfire.STAGES.cooking) then
-                -- Too cold to cook
-                logger:trace("Heat too low to cook")
-                return
-            end
-
-            if heatStage and Campfire.isStageHigherThan(heatStage, Campfire.STAGES.cooking) then
-                -- Heat is higher than cooking stage - instant burn
-                logger:debug("Heat stage too high for cooking - instant burn")
-                doBurn(ingredReference, not justChangedCell)
-                return
-            end
-
-            local thisCookMulti = calculateCookMultiplier(heat)
-            logger:trace("Cooking multiplier: %s", thisCookMulti)
-            local weightMulti = calculateCookWeightModifier(ingredReference.object)
-            local thisCookedAmount = difference * thisCookMulti * weightMulti
-            logger:trace("Cooked amount: %s", thisCookedAmount)
-            ingredReference.data.cookedAmount = ingredReference.data.cookedAmount + thisCookedAmount
-            local cookedAmount = ingredReference.data.cookedAmount
-
-            local burnLimit = hungerController.getBurnLimit()
-            --- Just cooked - reached 100 cooked but still doesn't have a cooked grill state
-            local justCooked = cookedAmount > 100
-                and cookedAmount < burnLimit
-                and ingredReference.data.grillState ~= "cooked"
-                and ingredReference.data.grillState ~= "burnt"
-
-            local justBurnt = cookedAmount >= burnLimit
-                and ingredReference.data.grillState ~= "burnt"
-
-
-            local showMessage = not justChangedCell
-            if justCooked then
-                local burnChanceMulti = getGrillBurnChanceMultiplier(campfire)
-                    * getSurvivalBurnChanceMultiplier()
-                attemptCook{
-                    reference = ingredReference,
-                    burnChanceMultiplier = burnChanceMulti,
-                    showMessage = showMessage
-                }
-            elseif justBurnt then
-                doBurn(ingredReference, showMessage)
-            end
-            if tes3.getPlayerTarget() == ingredReference then
-                tes3ui.refreshTooltip()
-            end
+        if heat >= Campfire.STAGES.firing.minTemp then
+            doBurn(ref, true)
+            temp.ashfallHeatSource = nil
+            temp.ashfallGrillHeat = nil
         else
-            --reset grill time if campfire is unlit
-            resetCookingTime(ingredReference)
+            if temp.ashfallHeatSource ~= fire then
+                tes3.messageBox{ message = string.format("%s begins to cook.", ref.object.name) }
+                tes3.playSound{ sound = "potion fail", pitch = 0.8, reference = ref }
+            end
+            temp.ashfallHeatSource = fire
+            temp.ashfallGrillHeat = HeatCurve.snapshotFuelConsumer(fire, "strong")
         end
-    else
-        --reset grill time if not placed on a campfire
-        resetCookingTime(ingredReference)
+    end
+    if tes3.getPlayerTarget() == ref then
+        tes3ui.refreshTooltip()
     end
 end
+
+local function grillFoodItem(ref)
+    if ref.supportsLuaData and ref.tempData.ashfallHeatSource then
+        updateGrillFoodHeatSource(ref)
+    end
+end
+
+-- Refresh the heat after last-minute refuelling. Either the normal timers
+-- or the rest event may run first on resume. Both consume the same sample.
+event.register("calcRestInterrupt", function()
+    ReferenceController.iterateReferences("grillableFood", updateGrillFoodHeatSource)
+end)
+event.register("Ashfall:RestFinished", function()
+    ReferenceController.iterateReferences("grillableFood", grillFoodItem)
+end)
 
 ---@param processor StaggeredRefProcessor
 local function fillProcessor(processor)
@@ -295,9 +246,7 @@ local function fillProcessor(processor)
 end
 
 local heatSourceProcessor = StaggeredRefProcessor.new{
-    callback = function(ref)
-        updateGrillFoodHeatSource(ref)
-    end,
+    callback = updateGrillFoodHeatSource,
     interval = 0.1,
     refsPerFrame = 1,
     removeAfterProcessing = false,
@@ -305,13 +254,7 @@ local heatSourceProcessor = StaggeredRefProcessor.new{
 }
 
 local grillFoodProcessor = StaggeredRefProcessor.new{
-    callback = function(ref)
-        grillFoodItem(ref)
-    end,
-    -- Cooking is delta-integrated (cookedAmount += difference * multipliers), so
-    -- frequency doesn't change the result. 0.01 fired every frame (~100Hz) and the
-    -- set drained nearly every tick, spinning fillProcessor -> iterateReferences in a
-    -- tight loop. Matches the sibling heatSourceProcessor at 0.1. (See HANDOVER step 3c.)
+    callback = grillFoodItem,
     interval = 0.1,
     refsPerFrame = 5,
     removeAfterProcessing = false,
@@ -319,9 +262,7 @@ local grillFoodProcessor = StaggeredRefProcessor.new{
 }
 
 event.register("loaded", function()
-    ReferenceController.iterateReferences("grillableFood", function(ref)
-        updateGrillFoodHeatSource(ref)
-    end)
+    ReferenceController.iterateReferences("grillableFood", updateGrillFoodHeatSource)
 
     heatSourceProcessor:stop()
     heatSourceProcessor:clear()
@@ -334,16 +275,11 @@ event.register("loaded", function()
     grillFoodProcessor:start()
 end)
 
-local function doPlaced(ingredReference)
-    local campfire = CampfireUtil.getPlacedOnContainer()
-    if foodConfig.getGrillValues(ingredReference.object) then
-        if ingredReference.supportsLuaData then
-            --Reset grill time for meat and veges
-            ingredReference.data.preventBurning = nil
-            resetCookingTime(ingredReference)
-        end
-        updateGrillFoodHeatSource(ingredReference)
-        grillFoodItem(ingredReference)
+local function doPlaced(ref)
+    if ref.supportsLuaData and foodConfig.getGrillValues(ref.object) then
+        ref.data.preventBurning = nil
+        ref.data.lastCookUpdated = nil -- Legacy saves stored the timer on the item.
+        updateGrillFoodHeatSource(ref)
     end
 end
 
@@ -369,6 +305,8 @@ local function clearUtensilData(e)
     e.utensilId = nil
     e.utensilData = nil
     e.utensilPatinaAmount = nil
+    e.utensilPottery = nil
+    e.waterCapacity = nil
 end
 
 --Empty a cooking pot or kettle, reseting all data

@@ -338,11 +338,27 @@ event.register("preventRest", checkTentEnemyPreventRest)
 --When sleeping in a tent, you can't be woken up by creatures
 ---@param e calcRestInterruptEventData
 local function calcRestInterrupt(e)
-    if common.helper.getInTent()  then
-        if e.count > 0 then
-            logger:warn("In tent, preventing rest interrupt")
-            e.count = 0
-        end
+    local bedroll = {}
+    event.trigger("Ashfall:ConsumeBedrollRestSource", bedroll)
+    local player = tes3.player
+    if not e.resting or e.waiting or not player or not player.cell then return end
+
+    local data = common.data
+    local reference = player
+    local covered = data and data.insideCoveredBedroll
+    if bedroll.source then
+        local handle = bedroll.source.handle
+        reference = handle and handle:valid() and handle:getObject()
+        if not reference or reference.disabled or reference.deleted or not reference.cell then return end
+        if reference.cell ~= player.cell and (reference.cell.isInterior or player.cell.isInterior) then return end
+        covered = bedroll.source.covered
+    end
+    -- The periodic tent state may still describe the player's previous position.
+    local _, tent = common.helper.checkRefSheltered(reference)
+    if covered or (tent and tent:valid()) then
+        logger:debug("In tent, preventing rest interrupt")
+        e.block = true
+        e.count = 0
     end
 end
 event.register("calcRestInterrupt", calcRestInterrupt)

@@ -190,7 +190,8 @@ end
 local function createActivatorIndicator()
     if doShowActivator() then
         local headerText = getActivatorName()
-        local tooltipMenu = uiCommon.createOrUpdateTooltipMenu(headerText)
+        local contents = uiCommon.createOrUpdateTooltipMenu(headerText)
+        if not contents then return end
         local hasIcon = Activator.currentRef
             and Activator.currentRef.object.icon
             and Activator.currentRef.object.icon ~= ""
@@ -198,10 +199,14 @@ local function createActivatorIndicator()
             uiCommon.addIconToHeader(Activator.currentRef.object.icon)
         end
         local eventData = {
+            tooltip = contents,
             parentNode = Activator.parentNode,
             reference = Activator.currentRef
         }
         event.trigger("Ashfall:Activator_tooltip", eventData, {filter = Activator.current })
+        -- All children were replaced. Finish layout before the next draw,
+        -- including while the inventory pauses the usual HUD updates.
+        contents:getTopLevelMenu():updateLayout()
     else
         uiCommon.disableTooltipMenu()
     end

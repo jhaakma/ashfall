@@ -225,7 +225,7 @@ BrickShed.buttons = {
             end) or false
         end,
         callback = function()
-            Brick.rawMenuActivator:openMenu()
+            Brick.menuActivator:openMenu()
         end
     },
     addBricks = {

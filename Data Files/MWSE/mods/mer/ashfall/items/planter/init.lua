@@ -6,13 +6,17 @@ local config = require("mer.ashfall.items.planter.config")
 local ReferenceController = require("mer.ashfall.referenceController")
 local ActivatorController = require "mer.ashfall.activators.activatorController"
 
+local function isPortablePlanter(ref)
+    return ref and config.portablePlanters[ref.baseObject.id:lower()] == true and Planter.isPlanter(ref)
+end
+
 ReferenceController.registerReferenceController{
     id = "planter",
     requirements = function(_, ref)
         return Planter.isPlanter(ref)
     end
 }
-ActivatorController.registerActivator{
+local planterActivator = ActivatorController.registerActivator{
     name = "Planter",
     id = "planter",
     type = "planter",
@@ -29,6 +33,22 @@ ActivatorController.registerActivator{
             Planter.buttons.plantSeed,
             Planter.buttons.water,
             Planter.buttons.removePlant,
+            {
+                text = "Pick Up",
+                showRequirements = isPortablePlanter,
+                enableRequirements = function(ref)
+                    local planter = Planter.new(ref)
+                    return planter and not planter:hasPlant()
+                end,
+                tooltipDisabled = { text = "Remove the plant before picking up the pot." },
+                callback = function(ref)
+                    local planter = Planter.new(ref)
+                    if not planter or planter:hasPlant() then return end
+                    local HeatedItem = require("mer.ashfall.clay.HeatedItem")
+                    if HeatedItem.onActivate{ target = ref } == false then return end
+                    common.helper.pickUpToInventory(ref, true)
+                end,
+            },
         },
         tooltipExtra = function(ref, tooltip)
             local Planter = require("mer.ashfall.items.planter.Planter")
@@ -47,6 +67,18 @@ ActivatorController.registerActivator{
         end
     }
 }
+
+-- Use the planter menu when the engine would normally pick up the pot.
+event.register("activate", function(e)
+    if e.activator ~= tes3.player or not isPortablePlanter(e.target) then return end
+    if not tes3ui.menuMode() then
+        event.trigger("Ashfall:ActivatorActivated", {
+            ref = e.target,
+            activatorMenuConfig = planterActivator.menuConfig,
+        }, { filter = planterActivator.type })
+    end
+    return false
+end, { priority = 10 })
 
 local function hasFloraPattern(id)
     for _, pattern in ipairs(config.floraPatterns) do

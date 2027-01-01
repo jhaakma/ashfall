@@ -64,6 +64,9 @@ Campfire.ORDERED_STAGES = {
 ---@field heatMultiplier nil|number (Default: 1.0) Multiplier on the heat produced at a given fuel level
 ---@field damageChanceMultiplier nil|number (Default: 1.0) Multiplier on the chance of pottery damage occurring during firing
 ---@field fuelBurnMultiplier nil|number (Default: 1.0) Multiplier on the rate of fuel consumption
+---@field bellowsHours? number Duration of a full bellows boost
+---@field finiteFuel? boolean Burn all fuel even if the activator has a static campfire attachment
+---@field potteryChamber? { halfWidth: number, halfDepth: number, bottom: number, top: number } Kiln-local bounds for pottery
 
 
 ---Register a new campfire

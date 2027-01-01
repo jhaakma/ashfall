@@ -4,151 +4,50 @@
 - Update UI immediately when changing placement mode - DONE
 - Add axis rotation
 
-# Ashfall Pottery Mechanics
-## Planned:
-- Allow stacking fire items (getHeat should check fire items below it)
-- brick clamp (mass brick firing)
+# Ashfall Pottery
 
-- Simplified firing
-    - For things like bricks, have a firing method that
-        clears all data once fired, to allow stacking
-- Fired Brick Crafting
-    - Walls
-    - Kiln (also available in raw brick menu)
-- Check all places pottery skill should increase
-- Crack before firing stage if damp
-- Fix decal order (MWSE setDecalMap fix)
-- Dynamic Glaze Icons
-- Fired clay value
-- Flatten UVs on bricks
-- Decorations
-    - Recipes:
-        - Paints:
-            Slip (base texture replacement)
-        - Charcoal Slip - done
-        - Ash Wash - done
-        - Fire/Frost/Void Salt Glaze
-    - Dynamic icon generation
-- Pottery Recipes
-    - Cup (done)
-    - Brick (done)
-    - Flask
-    - Goblet
-    - Bowl
-    - Plate
-    - Cooking pot
-    - Teapot
-    - Oil lamp
-    - Amphora (storage container)
-    - Plant pot
-    - Water container
-- Campfire registration
-    - Rewrite reference managers to use registered refs instead of node searching
-- Bushcraftable shelves (for drying and anything else)
+## Harvest and shape
 
-## Future
-Baking:
-    - Clay Oven
-    - Quern (hand mill)
-    - Grind wickwheat into flour
-    - Flour storage
-    - Dough: flour + water
-    - Dough placed on heat source turns into bread
-        - Shapekeys, set phase according to bake time, animates dough into bread
-        - Animate decal texture change setting alpha controller on decal without alpha properties (verified this works!)
-- Update cooking decals to use alpha controller for cook decal
+- Look for clay deposits along shorelines. Activate a deposit and choose **Harvest Clay**.
+- To shape by hand, place a lump of clay, activate it, and choose **Work Clay**. Shaping uses the placed clay first, then matching clay from your inventory. Wheel-only shapes are greyed out.
+- In Bushcrafting, build a **Pottery wheel** from the Structures category. Activate the wheel and choose **Shape**. Both menus list each shape once. The wheel uses the wheel-shaped recipe when there is one and can also make hand-only shapes such as the Oil Lamp. The preview stays paused until you confirm.
+- Shaping at a wheel, adding temper, applying decorations, and milling wickwheat can draw ingredients from carried inventory and eligible nearby Crafting Framework storage. To mix dough, activate a single placed flour portion. **Make Dough** can draw clean water from one vessel held in nearby storage.
+- **Add Temper** is selected by default when you have enough raw clay, one piece of Broken Pottery per lump, and a mortar and pestle. Choose **Use Raw Clay** to shape without temper. Already-tempered clay carries its temper into the new piece. Previewing and cancelling preserve your materials.
+- Activate shattered pottery to collect Broken Pottery for tempering. Temper lowers the chance of cracking or breaking during firing.
 
-## Completed:
-- Wiki:
-    - Harvesting Clay
-    - Tempering
-    - Shaping
-    - Drying
-    - Glazing
-    - Firing
-    - Pottery Skill
-- Kiln starts off raw
-    - Once fired, change texture and on deconstruct return fired bricks instead
-- Tempering while attached to pottery wheel
-- Decorations
-    - Equip raw clay item
-    - Crafting Menu:
-        - Select decoration(engraving, glaze etc)
-        - Preview window shows glazed fired item
-- Fixed small table meshes
-- Drying mechanic
-    - Speed up by placing on fire
-    - If reaches firing temp, risks cracking
-- Boil liquids away in hot pottery
-- Fired clay has heat
-    - Heatable component, raw and fired items registered
-    - Heatable applies glow material
-    - Heatables block picking up if too hot
-- Drying mechanic
-    - Items gain a dampness level once shaped
-    - Dampness increases risk of cracking
-    - Dries over time
-- Fix thermal shock issues
-    - Long time between updates
-    - Breaking as a result of heat source cooling down
-- New flow:
-    Temper:
-    - Temper clay by activating placed raw clay
-    - Sound effect + fade-out
-    - Remove "tempered clay" id, add temper data and dynamically add decal
-    Shape:
-    - Shape by activating placed clay
-    - Animate hand worked clay same as wheel throwing
-- New Components
-    - Temper Component
-        - Handles temper data and decal application
-        - Applies to raw clay and unfired pottery
-- Wheel throwing selection menu
-- Dynamic material for red glow effect
-- Mallet bushcrafting recipe
-- Kiln drop config - attach bellows
-- Smash pottery to get broken clay
-- Bellows animation bugs -fixed with hacks
-- Pottery Skill
-- "Flaring" campfire flames synced to bellows
-- Bellows sound effects
-- Firing in a kiln
-    - Kilns can be crafted using clay bricks, and provide a more stable firing environment
-- Temper menu replaced with raw clay menu
-    - Categories
-        - Tempering
-        - Handmolding
-            - Clay brick
-- Raw clay tooltip
-    - "Equip: Clay Working Menu"
-- "Crack" sound effect
-- Add anim nodes to all campfire meshes (for bellows animation)
-- Cracked pottery
-- Clay Deposits
-    - Spawn on terrain tiles under the following conditions:
-        - Terrain has dirt, sand or mud texture
-        - Terrain vertices are all just above the water level
-        - Each cell can only spawn a limited number of deposits
-- Spinning Wheel
-    - Bushcraftable
-    - Animated wheel throwing
-    - Recipes for crafting cup, goblet, plate, and flask from raw clay
-- Firing Clay Items
-    - 'Pit firing' using campfire
-        - Campfires are difficult to regular temperature, making this a convenient but risky method
-    - Firing over heat sources:
-        - Raw clay items must be placed on a heat source
-        - Heat source must maintain a suitable temperature range for a set duration
-        - If the heat source cools before the duration is complete, the firing process fails
-        - Failed items become "cracked" and shatters
-- Tempering Clay
-    - Mix raw clay with:
-        - Charcoal from campfire
-        - Grog
-    - Tempered clay is more likely to survive firing without cracking
-- Broken clay
-    - Failed firing results in broken clay
-    - Broken clay can be recycled into grog using a mortar and pestle
-- Bellows
-    - Bushcraftable
-    - Animated
+### Recipes
+
+| Pottery skill | Shape by hand | Throw at the wheel |
+| ---: | --- | --- |
+| 10 | Bowl, Brick Mould, Cup (1 lump each) | |
+| 15 | Plant Pot, Plate (1 lump each) | |
+| 20 | Flask, Goblet (1 lump each), Cooking Pot (2 lumps) | |
+| 25 | Oil Lamp (1 lump) | Bowl, Cup, Plant Pot (1 lump each) |
+| 30 | | Flask, Goblet, Plate (1 lump each) |
+| 35 | | Cooking Pot, Water Jug (2 lumps each) |
+| 45 | | Teapot (2 lumps) |
+| 50 | | Amphora (3 lumps) |
+
+## Make bricks and build a kiln
+
+- Fire a Brick Mould, then equip it to open **Brick Crafting**. You can also activate a placed mould and choose **Open Brick Crafting**.
+- Convert one Raw Clay to one Raw Brick or reclaim one Raw Clay from a Raw Brick. To make a physical brick on the mould, choose **Make Brick** and activate the mould again to collect it.
+- At Bushcrafting 20, start a Brick Kiln from 40 Raw Clay and a reusable fired mould carried or placed nearby, or build it from 40 raw or fired bricks. Building takes one in-game hour when crafting time is enabled.
+- Kilns made from clay or raw bricks harden after four hours at firing heat. Dismantling returns a portion of the kiln?s bricks, raw before it hardens and fired afterward. Existing Brick Sheds can still store and supply raw bricks.
+
+## Dry, decorate and fire
+
+1. Let the unfired piece dry somewhere sheltered. The roofed drying shelves keep rain off pottery. The piece's tooltip shows its dampness and the next drying or decoration milestone.
+2. For pieces that accept a finish, wait until the tooltip says **Ready to decorate**, then activate the piece and choose **Decorate**. Charcoal Slip 1 unlocks at Pottery 10. Clay Slip 1, Clay Slip 2 and Ash Wash unlock at 15. Fire, Frost and Void Glazes unlock at 25, 30 and 35 respectively and use their matching salts.
+3. Wait until the piece is leather-dry or dry before exposing it to firing heat. Put it on a campfire grill or in the kiln chamber. Plain pottery, slips and washes need **15 heat**. Salt glazes need **25 heat**. Use the kiln's heat thresholds and duration estimates to plan fuel and bellows use, and look at each piece to see its firing progress. If firing pauses as the piece cools, bring it back up to temperature to resume.
+4. Keep the kiln door closed for most of the firing. Open it briefly to inspect the pieces. Leaving it open while firing increases the chance of cracks or breakage.
+5. When firing is complete, let the piece cool in place before handling it.
+
+## Use finished pottery
+
+- Cups, goblets, bowls, flasks and jugs hold liquids. A bowl can also hold stew. Hang a ceramic cooking pot at a campfire to heat water and cook stew.
+- The clay teapot holds 100 units. Fill it with clean water, add a tea herb and heat it on a grill. Pour the brewed tea into a cup.
+- Place an amphora to fill it. It holds 300 units of water, and it must be empty to pick up.
+- Plant ordinary seeds in a fired plant pot and water them.
+- Refuel a placed oil lamp with lamp oil or resin for eight in-game hours of light in any weather. Use **Light** to burn it in place, or pick up the fueled lamp and equip it to carry the light. Extinguishing or picking up the lamp preserves its remaining fuel.
+- Higher Pottery skill improves craftsmanship. Craftsmanship and finishes can raise a piece's trade value, and cracks lower it.

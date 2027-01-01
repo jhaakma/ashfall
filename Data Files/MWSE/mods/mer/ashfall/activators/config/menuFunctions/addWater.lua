@@ -48,18 +48,22 @@ return {
 
                         local capacityRemainingInPot = to.capacity - to.waterAmount
                         local maxAmount = math.min(from.waterAmount, capacityRemainingInPot)
-                        local t = { amount = maxAmount }
+                        local sliderMax = math.floor(maxAmount)
+                        if sliderMax < 1 then return end
+                        local t = { amount = sliderMax }
                         common.helper.createSliderPopup{
                             label = "Add water",
-                            min = maxAmount > 1 and 1 or 0,
-                            max = maxAmount,
+                            min = sliderMax > 1 and 1 or 0,
+                            max = sliderMax,
                             varId = "amount",
                             table = t,
                             okayCallback = function()
                                 if t.amount == 0 then
                                     return
                                 end
-                                from:transferLiquid(to, t.amount)
+                                -- The native slider uses whole units. Its top position fills to the exact limit.
+                                local amount = t.amount == sliderMax and maxAmount or t.amount
+                                from:transferLiquid(to, amount)
                             end
                         }
                     end

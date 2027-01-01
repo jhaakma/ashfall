@@ -12,6 +12,7 @@ local GlowVisuals = {
 ---@return boolean anyUpdated
 function GlowVisuals.update(sceneNode, strength)
     logger:trace("Setting glow strength to %.2f", strength)
+    sceneNode = sceneNode:getObjectByName("POTTERY_BODY") or sceneNode
     local anyUpdated = false
 
     local redAmount = math.remap(strength, 0, 1, 0, GlowVisuals.MAX_STRENGTH)

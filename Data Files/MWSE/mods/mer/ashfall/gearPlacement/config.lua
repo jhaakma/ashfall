@@ -71,6 +71,7 @@ return {
     ashfall_kettle_06 = { maxSteepness = 0.05 },
     ashfall_kettle_07 = { maxSteepness = 0.05 },
     ashfall_kettle_08 = { maxSteepness = 0.05 },
+    ashfall_teapot_clay_01 = { maxSteepness = 0.05 },
     ashfall_kettle_09 = { maxSteepness = 0.05 },
 
     ashfall_bowl_01 = { maxSteepness = 0.05 },
@@ -90,6 +91,8 @@ return {
     ashfall_wood_stack = { maxSteepness = 0.1 },
 
     ashfall_kiln_01 = { maxSteepness = 0.1 },
+    ashfall_oven_01 = { maxSteepness = 0.1 },
+    ashfall_quern_01 = { maxSteepness = 0.1 },
     ashfall_brick_shed = { maxSteepness = 0.1 },
 
 }

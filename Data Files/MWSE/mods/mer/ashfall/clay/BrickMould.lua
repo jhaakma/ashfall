@@ -1,49 +1,44 @@
 local common = require("mer.ashfall.common.common")
 local logger = common.createLogger("BrickMould")
 local RawClay = require("mer.ashfall.clay.RawClay")
-local BrickShed = require("mer.ashfall.items.brickShed")
+local Brick = require("mer.ashfall.clay.Brick")
+local Ingredients = require("mer.ashfall.clay.Ingredients")
 
 ---@class Ashfall.Clay.BrickMould
-local BrickMould = {
-    CRAFT_SECONDS_PLACEMENT = 0.15,
-    CRAFT_SECONDS_MOVE = 0.25,
-}
+local BrickMould = {}
 
-
---Check if an object is a brick mould
----@param item tes3item|nil
 function BrickMould.isMould(item)
-    if not item then return false end
-    local id = item.id:lower()
-    if id == "ashfall_brick_mold_fired" then
-        return true
-    end
-    return false
+    return item and item.id:lower() == Brick.mouldId
+end
+
+local function getAccessibleMould(handle)
+    local reference = handle and handle:valid() and handle:getObject()
+    local player = tes3.player
+    if not reference or reference.deleted or reference.disabled or not reference.sceneNode
+        or not BrickMould.isMould(reference.baseObject) or not player
+        or reference.position:distance(player.position) > tes3.getPlayerActivationDistance()
+        or not tes3.hasOwnershipAccess{ target = reference } then return end
+    return reference
 end
 
 function BrickMould.craftBrick(mouldRef)
     local attachClayNode = mouldRef.sceneNode and mouldRef.sceneNode:getObjectByName("ATTACH_CLAY")
-    if not attachClayNode then return end
-    --remove clay from player inventory
-    local removed = common.helper.removeItem{
-        reference = tes3.player,
-        item = RawClay.rawClayId,
-        count = 1,
-        playSound = false,
-    }
-    if removed ~= 1 then return end
-    --create unfired brick reference at ATTACH_CLAY position
-    local brick = tes3.createReference{
-        object = "ashfall_brick_raw_01",
+    if not attachClayNode or BrickMould.findBrickAtAttachPosition(mouldRef) then return end
+    local receipt = Ingredients.withdraw(RawClay.rawClayId, 1)
+    if not receipt then return end
+
+    local ok, brick = pcall(tes3.createReference, {
+        object = Brick.rawId,
         position = attachClayNode.worldTransform.translation,
         orientation = mouldRef.orientation,
         cell = mouldRef.cell,
-    }
+    })
+    if not ok or not brick then
+        Ingredients.refund(receipt)
+        return
+    end
 
-    tes3.playSound{
-        reference = tes3.player,
-        sound = "corpDRAG"
-    }
+    tes3.playSound{ reference = tes3.player, sound = "corpDRAG" }
     return brick
 end
 
@@ -51,7 +46,7 @@ end
 ---@param mouldRef tes3reference The reference of the brick mould to check
 ---@return tes3reference|nil The reference of the brick if found, nil if not
 function BrickMould.findBrickAtAttachPosition(mouldRef)
-    local attachClayNode = mouldRef.sceneNode:getObjectByName("ATTACH_CLAY")
+    local attachClayNode = mouldRef.sceneNode and mouldRef.sceneNode:getObjectByName("ATTACH_CLAY")
     if not attachClayNode then
         logger:error("No ATTACH_CLAY node found on mould reference: %s", mouldRef)
         return nil
@@ -59,7 +54,7 @@ function BrickMould.findBrickAtAttachPosition(mouldRef)
 
     local attachPosition = attachClayNode.worldTransform.translation
     for ref in mouldRef.cell:iterateReferences(tes3.objectType.miscItem, false) do
-        if ref.object and ref.object.id:lower() == "ashfall_brick_raw_01" then
+        if not ref.disabled and not ref.deleted and Brick.isRawBrick(ref.object) then
             local distance = attachPosition:distance(ref.position)
             if distance < 1 then -- If the brick is within 1 units of the attach position, consider it the same brick
                 return ref
@@ -68,110 +63,17 @@ function BrickMould.findBrickAtAttachPosition(mouldRef)
     end
 end
 
----Display a simple "Press Activate to cancel" menu
-function BrickMould.showBrickCraftingUI()
-
-    local MenuMulti = tes3ui.findMenu("MenuMulti")
-    if not MenuMulti then
-        logger:error("MenuMulti not found when trying to show brick crafting UI")
-        return
-    end
-
-    local menu = MenuMulti:createThinBorder{
-        id = "Ashfall_BrickCraftingMenu",
-    }
-    menu.autoHeight = true
-    menu.autoWidth = true
-    menu.absolutePosAlignX = 0.5
-    menu.absolutePosAlignY = 0.03
-    menu:createLabel{
-        text = "Crafting Bricks... Press any key to cancel.",
-    }
-end
-
-function BrickMould.hideBrickCraftingUI()
-    logger:debug("Hiding brick crafting UI")
-    local MenuMulti = tes3ui.findMenu("MenuMulti")
-    if not MenuMulti then
-        logger:error("MenuMulti not found when trying to hide brick crafting UI")
-        return
-    end
-    local menu = MenuMulti:findChild("Ashfall_BrickCraftingMenu")
-    if menu then
-        menu:destroy()
-    end
-end
-
-
-
-function BrickMould.startCrafting(mouldRef)
-    local safeRef = tes3.makeSafeObjectHandle(mouldRef)
-    local pending
-    local function finishCrafting()
-        event.unregister("keyDown", finishCrafting)
-        event.unregister("load", finishCrafting)
-        if pending then
-            pending:cancel()
-            pending = nil
-        end
-        BrickMould.hideBrickCraftingUI()
-        common.helper.enableControls()
-    end
-
-    local function craft()
-        pending = nil
-        if not safeRef or not safeRef:valid() then return finishCrafting() end
-        if not BrickShed.getNearby(1000, true) then
-            tes3.messageBox("You need a nearby Brick Shed with free space.")
-            return finishCrafting()
-        end
-        if RawClay.getPlayerClayInInventory() <= 0 then
-            tes3.messageBox("You have no raw clay to craft bricks.")
-            return finishCrafting()
-        end
-        local brick = BrickMould.craftBrick(mouldRef)
-        if not brick then return finishCrafting() end
-        local safeBrick = tes3.makeSafeObjectHandle(brick)
-        pending = timer.start{
-            type = timer.real,
-            duration = BrickMould.CRAFT_SECONDS_PLACEMENT,
-            callback = function()
-                pending = nil
-                if not safeRef:valid() or not safeBrick or not safeBrick:valid() then return finishCrafting() end
-                -- Leave the physical brick on the mould if storage became unavailable.
-                local shed = BrickShed.getNearby(1000, true)
-                if not shed or not shed:hasCapacity() then return finishCrafting() end
-                shed:addBricks(1)
-                brick:disable()
-                brick:delete()
-                tes3.playSound{ reference = tes3.player, soundPath = "ashfall/brick_lo.wav" }
-                pending = timer.start{
-                    type = timer.real,
-                    duration = BrickMould.CRAFT_SECONDS_MOVE,
-                    callback = craft,
-                }
-            end,
-        }
-    end
-
-    common.helper.disableControls()
-    tes3.mobilePlayer.mouseLookDisabled = false
-    BrickMould.showBrickCraftingUI()
-    event.register("keyDown", finishCrafting)
-    event.register("load", finishCrafting)
-    craft()
-end
-
-
 ---@param e activateEventData
 function BrickMould.onActivate(e)
-        if tes3ui.menuMode() then return end
-    if common.helper.isModifierKeyPressed() then return end
+    if e.activator ~= tes3.player or tes3ui.menuMode() or common.helper.isModifierKeyPressed() then return end
     if not BrickMould.isMould(e.target.object) then return end
 
-    local existingBrick = BrickMould.findBrickAtAttachPosition(e.target)
+    local handle = tes3.makeSafeObjectHandle(e.target)
+    local mould = getAccessibleMould(handle)
+    if not mould then return end
+    local existingBrick = BrickMould.findBrickAtAttachPosition(mould)
     if existingBrick then
-        common.helper.pickUp(existingBrick, true)
+        common.helper.pickUpToInventory(existingBrick, true)
         return false
     end
 
@@ -179,63 +81,30 @@ function BrickMould.onActivate(e)
         message = "Brick Mould",
         buttons = {
             {
-                text = "Make Bricks (Auto)",
-                enableRequirements = function()
-                    return BrickShed.getNearby(1000, true) ~= nil
-                        and RawClay.getPlayerClayInInventory() > 0
-                end,
-                tooltip = function()
-                    return {
-                        header = "Brick Crafting",
-                        text = "Begin crafting bricks and placing them in a brick shed.",
-                    }
-                end,
-                tooltipDisabled = function()
-                    local missing = {}
-                    if RawClay.getPlayerClayInInventory() <= 0 then
-                        table.insert(missing, "- 1x Raw Clay")
-                    end
-                    if not BrickShed.getNearby(1000, true) then
-                        table.insert(missing, "- A nearby Brick Shed with free space")
-                    end
-                    return {
-                        header = "Missing requirements:",
-                        text = table.concat(missing, "\n"),
-                    }
-                end,
-                callback = function()
-                    BrickMould.startCrafting(e.target)
-                end
+                text = "Open Brick Crafting",
+                callback = function() Brick.menuActivator:openMenu() end,
             },
             {
                 text = "Make Brick",
                 enableRequirements = function()
-                    return RawClay.getPlayerClayInInventory() > 0
+                    return Ingredients.getCount(RawClay.rawClayId) > 0
                 end,
-                tooltip = function()
-                    return {
-                        header = "Requirements:",
-                        text = "- 1x Raw Clay",
-                    }
-                end,
-                tooltipDisabled = function()
-                    return {
-                        header = "Requirements:",
-                        text = "- 1x Raw Clay",
-                    }
-                end,
+                tooltip = function() return { text = "1x Raw Clay" } end,
+                tooltipDisabled = function() return { text = "Needs raw clay" } end,
                 callback = function()
-                    BrickMould.craftBrick(e.target)
+                    local current = getAccessibleMould(handle)
+                    if current then BrickMould.craftBrick(current) end
                 end,
             },
             {
                 text = "Pick Up",
                 callback = function()
                     timer.delayOneFrame(function()
-                        common.helper.pickUp(e.target)
+                        local current = getAccessibleMould(handle)
+                        if current then common.helper.pickUpToInventory(current) end
                     end)
                 end,
-            }
+            },
         },
         cancels = true,
     }

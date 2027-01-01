@@ -1,14 +1,20 @@
 local common = require ("mer.ashfall.common.common")
-local logger = common.createLogger("DisassembleMenuFunction")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 local CraftingFramework = require("CraftingFramework")
 local Kiln = require("mer.ashfall.clay.Kiln")
+local clayConfig = require("mer.ashfall.clay.config")
+
+local logger = common.createLogger("DisassembleMenuFunction")
 
 --Destroy and recover all materials from placed craftable
 return {
     text = "Disassemble",
     ---@param reference tes3reference
     showRequirements = function(reference)
+        if Campfire.canDisassemble(reference) and not reference.data.isLit
+            and reference.baseObject.id:lower() == clayConfig.baking.oven.id then
+            return true
+        end
         return Campfire.canDisassemble(reference)
             and reference.supportsLuaData
             and not reference.data.isLit

@@ -448,17 +448,23 @@ function this.getIsBlocked(obj)
 end
 
 --[[
-    Fades out, passes time then runs callback when finished
+    Fades out, passes time then runs callback when finished.
 ]]--
-function this.fadeTimeOut( hoursPassed, secondsTaken, callback )
+local fadeOutSeconds = 0.5
+local fadeInSeconds = 1
+local darkFrameMargin = 0.02
+
+---@param preserveControls? boolean Keep an existing menu session intact during the fade.
+---@param onDark? fun() Run once while the screen is dark, before fade-in.
+function this.fadeTimeOut(hoursPassed, secondsTaken, callback, preserveControls, onDark)
     local function fadeTimeIn()
-        this.enableControls()
+        if not preserveControls then this.enableControls() end
         tes3.player.data.Ashfall.fadeBlock = false
-        callback()
+        if callback then callback() end
     end
     tes3.player.data.Ashfall.fadeBlock = true
-    tes3.fadeOut({ duration = 0.5 })
-    this.disableControls()
+    tes3.fadeOut({ duration = fadeOutSeconds })
+    if not preserveControls then this.disableControls() end
     --Halfway through, advance gamehour
     local iterations = 10
     timer.start({
@@ -472,24 +478,21 @@ function this.fadeTimeOut( hoursPassed, secondsTaken, callback )
             end
         )
     })
-    --All the way through, fade back in
-    timer.start({
+    local fadeInAt = secondsTaken
+    if onDark then
+        -- Let the native fade reach black before swapping world geometry.
+        local darkAt = math.max(secondsTaken * 0.5, fadeOutSeconds + darkFrameMargin)
+        fadeInAt = math.max(fadeInAt, darkAt + darkFrameMargin)
+        timer.start{ type = timer.real, duration = darkAt, callback = onDark }
+    end
+    timer.start{
         type = timer.real,
-        iterations = 1,
-        duration = secondsTaken,
-        callback = (
-            function()
-                local fadeBackTime = 1
-                tes3.fadeIn({ duration = fadeBackTime })
-                timer.start({
-                    type = timer.real,
-                    iterations = 1,
-                    duration = fadeBackTime,
-                    callback = fadeTimeIn
-                })
-            end
-        )
-    })
+        duration = fadeInAt,
+        callback = function()
+            tes3.fadeIn{ duration = fadeInSeconds }
+            timer.start{ type = timer.real, duration = fadeInSeconds, callback = fadeTimeIn }
+        end,
+    }
 end
 
 function this.iterateRefItems(ref)
@@ -899,26 +902,44 @@ function this.calculateTeaBuffDuration(maxDuration, waterHeat)
 end
 ---@param reference tes3reference
 ---@param playSound boolean|nil
-function this.pickUp(reference, playSound)
-    local function stealActivateEvent(e)
-        event.unregister("activate", stealActivateEvent)
-        e.claim = true
-    end
-
-    local function blockSound()
-        event.unregister("addSound", blockSound)
-        return false
-    end
-
+---@param canPickUp? fun(reference: tes3reference): boolean Recheck eligibility on the pickup frame.
+function this.pickUp(reference, playSound, canPickUp)
     local safeRef = tes3.makeSafeObjectHandle(reference)
     timer.frame.delayOneFrame(function()
-        if safeRef and safeRef:valid() then
-            event.register("activate", stealActivateEvent, { priority = 1000000})
-            if not playSound then
-                event.register("addSound", blockSound, { priority = 1000000})
+        if not safeRef or not safeRef:valid() then return end
+        local target = safeRef:getObject()
+        local player = tes3.player
+        if target.deleted or target.disabled or not player then return end
+        if canPickUp and not canPickUp(target) then return end
+
+        local item = target.baseObject
+        local activated = false
+        local function claimActivation(e)
+            if not activated and e.activator == player and e.target == target then
+                activated = true
+                e.claim = true
             end
-            tes3.player:activate(safeRef:getObject())
         end
+        local function blockPickupSound(e)
+            if activated and e.item == item and e.state == tes3.itemSoundState.up
+                and (not e.reference or e.reference == player) then return false end
+        end
+
+        event.register("activate", claimActivation, { priority = 1000000 })
+        if not playSound then event.register("playItemSound", blockPickupSound, { priority = 1000000 }) end
+        local ok, failure = pcall(player.activate, player, target)
+        event.unregister("activate", claimActivation)
+        if not playSound then event.unregister("playItemSound", blockPickupSound) end
+        if not ok then error(failure, 0) end
+    end)
+end
+
+---Pick up from the world without sending an item to the inventory cursor.
+---Drop handlers can still call pickUp directly to return their item to the cursor.
+function this.pickUpToInventory(reference, playSound, canPickUp)
+    this.pickUp(reference, playSound, function(target)
+        if tes3ui.menuMode() or tes3ui.getCursorTile() or CraftingFramework.Positioner.active then return false end
+        return not canPickUp or canPickUp(target)
     end)
 end
 

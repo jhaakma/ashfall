@@ -1,4 +1,9 @@
 local planterConfig = {
+    maxSteepnessDegrees = 15,
+    portablePlanters = {
+        ashfall_planter_clay_01 = true,
+        ashfall_planter_clay_hand = true,
+    },
     seedlingBlacklist = {
         ["ingred_bc_hypha_facia"] = true,
         ["ingred_bc_bungler's_bane"] = true,

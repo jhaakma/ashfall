@@ -5,6 +5,22 @@ local bedConfig = require("mer.ashfall.items.bedroll.config")
 local config = require("mer.ashfall.config").config
 local animCtrl = require("mer.ashfall.animation.animationController")
 local skipActivate
+local pendingRestSource
+local openingRestMenu = false
+
+local function clearRestSource()
+    pendingRestSource = nil
+end
+
+event.register("loaded", clearRestSource)
+event.register("menuExit", clearRestSource)
+event.register("uiShowRestMenu", function()
+    if not openingRestMenu then clearRestSource() end
+end)
+event.register("Ashfall:ConsumeBedrollRestSource", function(e)
+    e.source = pendingRestSource
+    clearRestSource()
+end)
 
 local function setBedTempValues(ref)
     common.data.currentBedData = bedConfig.beds[ref.object.id:lower()]
@@ -28,7 +44,14 @@ local function doRestMenu(bedRef, isCoveredBedroll)
     end
 
 
-    tes3.showRestMenu{ checkSleepingIllegal = false, resting = canRest(), waiting = not canRest() }
+    local resting = canRest()
+    local previousMenu = tes3ui.findMenu("MenuRestWait")
+    pendingRestSource = bedRef and { handle = tes3.makeSafeObjectHandle(bedRef), covered = isCoveredBedroll }
+    openingRestMenu = true
+    local opened = tes3.showRestMenu{ checkSleepingIllegal = false, resting = resting, waiting = not resting }
+    openingRestMenu = false
+    local restMenu = tes3ui.findMenu("MenuRestWait")
+    if not opened or not restMenu or restMenu == previousMenu then clearRestSource() end
     event.trigger("Ashfall:CheckForShelter", {reference = bedRef})
     timer.delayOneFrame(function()
         logger:debug("Setting inTent for covered bedroll to false")
@@ -36,7 +59,9 @@ local function doRestMenu(bedRef, isCoveredBedroll)
         event.trigger("Ashfall:SetBedTemp",  { isUsingBed = false })
     end)
 end
-event.register("Ashfall:RestMenu", doRestMenu)
+event.register("Ashfall:RestMenu", function(e)
+    doRestMenu(e and e.reference, e and e.isCoveredBedroll)
+end)
 
 ---@param ref tes3reference
 local function getSleepingLocation(ref)

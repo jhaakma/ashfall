@@ -2,9 +2,14 @@ local common = require("mer.ashfall.common.common")
 local animCtrl = require("mer.ashfall.animation.animationController")
 local skipActivate
 
+-- Set to false to keep your current heading when sitting on a cushion.
+local turnAroundWhenSitting = false
+
 ---@class Ashfall.Cushion.config
 ---@field id string The id of the cushion
 ---@field height number The height of the cushion
+---@field seatCompression? number How far the player settles into the cushion in model units
+---@field seatForward? number How far forward to place the seated player in actor model units
 
 ---@class Ashfall.Cushion
 local Cushion = {
@@ -16,7 +21,9 @@ local Cushion = {
 ---@param e Ashfall.Cushion.config
 function Cushion.register(e)
     Cushion.registeredCushions[e.id:lower()] = {
-        height = e.height
+        height = e.height,
+        seatCompression = e.seatCompression,
+        seatForward = e.seatForward
     }
 end
 
@@ -25,6 +32,8 @@ local function canRest()
 end
 
 local function cushionMenu(e)
+    local groundRotation = tes3.mobilePlayer.animationController.groundPlaneRotation
+    local facing = groundRotation:toEulerXYZ().z + (turnAroundWhenSitting and math.pi or 0)
     local ref = e.ref
     local activator = e.activator
     local message = ref.object.name or activator.name
@@ -33,16 +42,24 @@ local function cushionMenu(e)
             text = "Sit Down",
             enableRequirements = canRest,
             callback = function()
+                local config = Cushion.registeredCushions[ref.object.id:lower()]
+                local compression = config and config.seatCompression or 0
+                local forward = config and config.seatForward or 0
+                local player = tes3.player
+                if forward ~= 0 then
+                    forward = forward * player.object.weight * player.scale
+                end
+                local seatZ = ref.position.z + (ref.object.boundingBox.max.z - compression) * ref.scale
                 local location = {
                     position = tes3vector3.new(
-                        ref.position.x,
-                        ref.position.y,
-                        ref.position.z + common.helper.getObjectHeight(ref.object, ref.scale) - 7
+                        ref.position.x + forward * math.sin(facing),
+                        ref.position.y + forward * math.cos(facing),
+                        seatZ
                     ),
                     orientation = {
-                        0,--ref.orientation.x,
-                        0,--ref.orientation.y,
-                        tes3.player.orientation.z + math.pi,
+                        0,
+                        0,
+                        facing,
                     },
                     cell = ref.cell
                 }
@@ -54,6 +71,7 @@ local function cushionMenu(e)
                     location = location,
                     recovering = true,
                     speeds = { 2, 5, 10 },
+                    seatRef = ref,
                     collisionRef = collisionRef
                 }
             end,

@@ -60,9 +60,8 @@ local function addLadleTooltips(e)
 end
 
 ---@param e Ashfall.addItemTooltips.params
-local function addWaterTooltips(e)
-    local data = e.itemData and e.itemData.data or nil
-
+---@param liquidContainer Ashfall.LiquidContainer?
+local function addWaterTooltips(e, liquidContainer, data, teaData)
     local waterHeat = data and data.waterHeat
     if waterHeat and waterHeat > 0 then
         common.helper.addLabelToTooltip(e.tooltip,
@@ -70,17 +69,38 @@ local function addWaterTooltips(e)
         )
     end
 
-    local capacity = getUtensilCapacity{ dataHolder = e.itemData, object = e.item }
+    local capacity = liquidContainer and liquidContainer.capacity
+        or getUtensilCapacity{ dataHolder = e.itemData, object = e.item }
+    local waterAmount = data and data.waterAmount or 0
+    local liquidName, state = "Water", nil
+    if waterAmount > 0 then
+        liquidName = LiquidContainer.getLiquidName(liquidContainer or data)
+        local isCold = (waterHeat or 0) < common.staticConfigs.hotWaterHeatValue
+        if teaData then
+            local progress = data.teaProgress or 0
+            if progress == 0 then
+                state = "Unbrewed"
+            elseif progress < 100 then
+                state = string.format("%d%% Brewed", progress)
+            elseif isCold then
+                state = "Cold"
+            end
+        elseif liquidContainer and liquidContainer.stewLevels then
+            local progress = liquidContainer.stewProgress
+            state = progress < 100 and string.format("%d%% Cooked", progress) or (isCold and "Cold" or "Cooked")
+        end
+    end
+    if state then liquidName = string.format("%s (%s)", liquidName, state) end
+    local color = (teaData or state) and tes3ui.getPalette("header_color") or nil
+    local heading
     if capacity then
-        local waterAmount = data and data.waterAmount or 0
-        local waterType = data and data.waterType or nil
-        common.helper.addLabelToTooltip(e.tooltip,
-            string.format("Water: %d/%d %s",
-                math.floor(waterAmount),
-                capacity,
-                ( waterType and waterType == "dirty" and "(Dirty) " or "")
-            )
-        )
+        heading = string.format("%s: %d/%d", liquidName, math.floor(waterAmount), capacity)
+    elseif teaData then
+        heading = liquidName
+    end
+    local hasLiquidDetails = teaData or (waterAmount > 0 and liquidContainer and liquidContainer.stewLevels)
+    if heading and not hasLiquidDetails then
+        common.helper.addLabelToTooltip(e.tooltip, heading, color)
     end
 
     local unfilteredWater = data and data.unfilteredWater
@@ -89,6 +109,7 @@ local function addWaterTooltips(e)
             string.format("Unfiltered Water: %d/%d",
                 math.floor(unfilteredWater), capacity))
     end
+    if hasLiquidDetails then return heading, color end
 end
 
 ---@param e Ashfall.addItemTooltips.params
@@ -124,7 +145,8 @@ local function addFoodTooltips(e)
             --Add Food type and Cook state label to Tooltip
             local cookedAmount = e.itemData and e.itemData.data.cookedAmount
             if cookedAmount and e.itemData.data.grillState == nil then
-                cookedLabel = string.format(" (%d%% Cooked)", cookedAmount)
+                cookedLabel = cookedAmount > 0 and cookedAmount < 1 and " (<1% Cooked)"
+                    or string.format(" (%d%% Cooked)", cookedAmount)
             elseif e.itemData and e.itemData.data.grillState == "cooked"  then
                 cookedLabel = " (Cooked)"
             elseif  e.itemData and e.itemData.data.grillState == "burnt" then
@@ -163,80 +185,40 @@ local function addFoodTooltips(e)
     end
 end
 
----@param e Ashfall.addItemTooltips.params
-local function addTeaTooltips(e)
-    if e.itemData and teaConfig.teaTypes[e.itemData.data.waterType] then
-        local progress = e.itemData.data.teaProgress or 0
-        local teaData = teaConfig.teaTypes[e.itemData.data.waterType]
+local function addTeaEffects(parent, data, teaData)
+    if not teaData or (data.teaProgress or 0) < 100 then return end
+    local effectBlock = parent:createBlock{}
+    effectBlock.autoWidth = true
+    effectBlock.autoHeight = true
+    effectBlock.flowDirection = "left_to_right"
+    effectBlock.childAlignX = 0.5
+    effectBlock.paddingBottom = 2
+    effectBlock.paddingLeft = 6
+    effectBlock.paddingRight = 6
+    local icon = effectBlock:createImage{ path = "Icons/ashfall/spell/teaBuff.dds" }
+    icon.height = 16
+    icon.width = 16
+    icon.scaleMode = true
+    icon.borderAllSides = 1
 
-        if progress >= 100 then
-            local effectBlock = common.helper.addLabelToTooltip(e.tooltip)
-            local icon = effectBlock:createImage{ path = "Icons/ashfall/spell/teaBuff.dds" }
-            icon.height = 16
-            icon.width = 16
-            icon.scaleMode = true
-            icon.borderAllSides = 1
-
-            --for X hours
-            local hoursText = ""
-            if teaData.duration then
-                local amount = e.itemData.data.waterAmount
-                local duration = common.helper.calculateTeaBuffDuration(teaData.duration, e.itemData.data.waterHeat)
-                hoursText = string.format(" for %d hour%s", duration, (duration >= 2 and "s" or "") )
-            end
-            local effectLabelText = teaData.effectDescription .. hoursText
-            local effectLabel = effectBlock:createLabel{ text = effectLabelText }
-            effectLabel.borderLeft = 4
-        end
-
-
-        local teaLabelText = teaData.teaName
-        local waterHeat = e.itemData.data.waterHeat or 0
-        local isCold = waterHeat < common.staticConfigs.hotWaterHeatValue
-        if progress == 0 then
-            teaLabelText = string.format("%s (Unbrewed)", teaLabelText)
-        elseif progress < 100 then
-            teaLabelText = string.format("%s (%d%% Brewed)", teaLabelText, progress)
-        elseif isCold then
-            teaLabelText = teaLabelText .. " (Cold)"
-        end
-        common.helper.addLabelToTooltip(e.tooltip, teaLabelText, tes3ui.getPalette("header_color"))
+    local hoursText = ""
+    if teaData.duration then
+        local duration = common.helper.calculateTeaBuffDuration(teaData.duration, data.waterHeat)
+        hoursText = string.format(" for %d hour%s", duration, (duration >= 2 and "s" or ""))
     end
+    local effectLabel = effectBlock:createLabel{ text = teaData.effectDescription .. hoursText }
+    effectLabel.borderLeft = 4
 end
 
----@param e Ashfall.addItemTooltips.params
 ---@param liquidContainer Ashfall.LiquidContainer?
-local function addStewTooltips(e, liquidContainer)
+local function addStewTooltips(parent, liquidContainer)
     logger:trace("addStewTooltips")
     if not (liquidContainer and liquidContainer.stewLevels) then return end
     logger:trace("Have Stew")
 
-    local outerBlock = e.tooltip:createBlock{}
-            outerBlock.autoHeight = true
-            outerBlock.autoWidth = true
-            outerBlock.childAlignX = 0.5
-            outerBlock.flowDirection = "top_to_bottom"
-
-    logger:trace("Stew Tooltips")
-    local stewName = foodConfig.isStewNotSoup(liquidContainer.stewLevels) and "Stew" or "Soup"
-
-    local progressText
-
-    logger:trace("progress: %d", liquidContainer.stewProgress)
-    if liquidContainer.stewProgress < 100 then
-        progressText = string.format("%s (%d%% Cooked)", stewName, liquidContainer.stewProgress )
-    elseif liquidContainer.waterHeat < common.staticConfigs.hotWaterHeatValue then
-        progressText = string.format("%s (Cold)", stewName)
-    else
-        progressText = string.format("%s (Cooked)", stewName)
-    end
-    local stewProgressLabel = outerBlock:createLabel({ text = progressText })
-    stewProgressLabel.color = tes3ui.getPalette("header_color")
-    centerText(stewProgressLabel)
-
     for foodType, ingredLevel in pairs(liquidContainer.stewLevels) do
         logger:trace("Food Type: %s, Level: %d", foodType, ingredLevel)
-        local block = outerBlock:createBlock{}
+        local block = parent:createBlock{}
             block.autoHeight = true
             block.autoWidth = true
             block.childAlignX = 0.5
@@ -279,7 +261,7 @@ local function addStewTooltips(e, liquidContainer)
             ingredLabel.wrapText = false
             ingredLabel.borderLeft = 4
         else
-            ingredLabel = e.tooltip:createLabel{text = ingredText }
+            ingredLabel = block:createLabel{text = ingredText }
             centerText(ingredLabel)
         end
     end
@@ -315,10 +297,25 @@ function itemTooltips.addItemTooltips(e)
         HeatUtil.updateWaterHeat(liquidContainer)
     end
     addLadleTooltips(e)
-    addTeaTooltips(e)
-    addWaterTooltips(e)
+    local liquidData = liquidContainer and liquidContainer.data or (e.itemData and e.itemData.data)
+    local teaData = liquidData and (liquidData.waterAmount or 0) > 0 and teaConfig.teaTypes[liquidData.waterType]
+    local liquidHeading, liquidColor = addWaterTooltips(e, liquidContainer, liquidData, teaData)
     addFoodTooltips(e)
-    addStewTooltips(e, liquidContainer)
+    if liquidHeading or (liquidContainer and liquidContainer.stewLevels) then
+        -- Append the heading and details together below the helper's inserted tooltip rows.
+        local details = e.tooltip:createBlock{}
+        details.autoHeight = true
+        details.autoWidth = true
+        details.childAlignX = 0.5
+        details.flowDirection = "top_to_bottom"
+        if liquidHeading then
+            local heading = details:createLabel{ text = liquidHeading }
+            if liquidColor then heading.color = liquidColor end
+            centerText(heading)
+        end
+        addTeaEffects(details, liquidData, teaData)
+        addStewTooltips(details, liquidContainer)
+    end
     addWoodStackTooltips(e)
     e.tooltip:updateLayout()
 end

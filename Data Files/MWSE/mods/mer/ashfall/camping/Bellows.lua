@@ -2,6 +2,7 @@ local common = require("mer.ashfall.common.common")
 local logger = common.createLogger("Bellows")
 
 local ReferenceManager = require("CraftingFramework").ReferenceManager
+local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 
 ---Class for managing bellows attached to campfire
 ---@class Ashfall.Camping.Bellows
@@ -20,92 +21,71 @@ local bellowsRefManager = ReferenceManager:new{
     end,
 }
 
-event.register("simulate", function(e)
-    bellowsRefManager:iterateReferences(function(reference)
-        local now = os.clock()
-        local animStartTime = reference.data.bellowsAnimStartTime
-        if animStartTime then
-            local timeElapsed = now - animStartTime
-            if timeElapsed < Bellows.ANIMATION_DURATION then
-                local attachNode = Bellows.getAttachNode(reference)
-                if attachNode then
-                    ---@param node niNode
-                    for node in attachNode:traverse() do
-                        if node.controller and node.controller:isInstanceOfType(ni.type.NiGeomMorpherController) then
-                            node.controller.lastScaledTime = timeElapsed
-                        end
-                    end
-                    return
+-- Keep the authored native playback rate while pumping. Idle meshes use the
+-- same parked controller state as a newly attached bellows.
+local function updateControllers(attachNode, elapsed, setFrequency)
+    for node in table.traverse{ attachNode } do
+        local controller = node.controller
+        while controller do
+            if controller:isInstanceOfType(ni.type.NiGeomMorpherController) then
+                if setFrequency then
+                    controller.frequency = elapsed and 1 or 0
                 end
+                controller.lastScaledTime = elapsed or (controller.highKeyFrame + 10)
             end
+            controller = controller.nextController
         end
-        bellowsRefManager:removeReference(reference)
+    end
+end
+
+local function getElapsed(reference)
+    local started = reference.tempData.bellowsAnimStartTime
+    if started then
+        local elapsed = os.clock() - started
+        if elapsed >= 0 and elapsed < Bellows.ANIMATION_DURATION then return elapsed end
+    end
+end
+
+event.register("simulate", function()
+    bellowsRefManager:iterateReferences(function(reference)
+        local elapsed = getElapsed(reference)
+        local attachNode = Bellows.getAttachNode(reference)
+        if attachNode then
+            updateControllers(attachNode, elapsed, not elapsed)
+        end
+        if not elapsed then
+            reference.tempData.bellowsAnimStartTime = nil
+            bellowsRefManager:removeReference(reference)
+        end
     end)
 end)
 
----Get the fuel drain effect multiplier from bellows
----scaled according to time remaining on bellows effect
----@param reference tes3reference The fuel consumer reference with bellows attached
----@return number Fuel drain effect multiplier
-function Bellows.getScaledFuelDrainEffect(reference)
-    local isActive = Bellows.isBellowsActive(reference)
-    if not isActive then
-        return 1.0
-    end
-    --fuel drain between 1 and MAX_FUEL_DRAIN
-    local timeFactor = Bellows.getTimeFactor(reference)
-    local fuelDrainEffect = math.remap(timeFactor, 0.0, 1.0, 1.0, Bellows.MAX_FUEL_DRAIN)
-    return fuelDrainEffect
+---Return the remaining boost and its full duration at a simulation timestamp.
+function Bellows.getRemainingHours(reference, timestamp)
+    local lastUse = reference.data.lastBellowsUseTime
+    if not lastUse or not Bellows.getBellowsData(reference) then return 0, 0 end
+    local campfire = Campfire.getCampfire(reference.object.id)
+    local duration = (campfire and campfire.bellowsHours) or Bellows.BELLOWS_EFFECT_DURATION_HOURS
+    local elapsed = (timestamp or tes3.getSimulationTimestamp()) - lastUse
+    return math.clamp(duration - elapsed, 0, duration), duration
 end
 
----Gets the heat effect multiplier from bellows,
----scaled according to time remaining on bellows effect
----@param reference tes3reference The fuel consumer reference with bellows attached
----@return nil|number Heat effect multiplier or nil if bellows not active
-function Bellows.getScaledHeatEffect(reference)
-    local isActive = Bellows.isBellowsActive(reference)
-    if not isActive then
-        return nil
-    end
-    --heat between 1 and MAX_HEAT_EFFECT
-    local timeFactor = Bellows.getTimeFactor(reference)
-    local heatEffect = math.remap(timeFactor, 0.0, 1.0, 1.0, Bellows.MAX_HEAT_EFFECT)
-    return heatEffect
-end
-
----Get normalised time remaining on belows effect
----@param reference tes3reference The fuel consumer reference with bellows attached
----@return number Normalised time factor between 0 and 1
 function Bellows.getTimeFactor(reference)
-    local isActive = Bellows.isBellowsActive(reference)
-    if not isActive then
-        return 0.0
-    end
-    local lastBellowsUseTime = reference.data.lastBellowsUseTime
-    if lastBellowsUseTime then
-        local now = tes3.getSimulationTimestamp()
-        local timeElapsed = now - lastBellowsUseTime
-        if timeElapsed < Bellows.BELLOWS_EFFECT_DURATION_HOURS then
-            return 1.0 - (timeElapsed / Bellows.BELLOWS_EFFECT_DURATION_HOURS)
-        end
-    end
-    return 0.0
+    local remaining, duration = Bellows.getRemainingHours(reference)
+    return remaining > 0 and remaining / duration or 0
 end
 
----Check if bellows is currently active on fuel consumer
----@param reference tes3reference The fuel consumer reference with bellows attached
----@return boolean True if bellows is active
 function Bellows.isBellowsActive(reference)
-    local bellowsId = reference.data.bellowsId
-    local lastBellowsUseTime = reference.data.lastBellowsUseTime
-    local bellowsData = common.staticConfigs.bellows[bellowsId]
-    if bellowsData and lastBellowsUseTime then
-        local now = tes3.getSimulationTimestamp()
-        if now - lastBellowsUseTime < Bellows.BELLOWS_EFFECT_DURATION_HOURS then
-            return true
-        end
-    end
-    return false
+    return Bellows.getRemainingHours(reference) > 0
+end
+
+function Bellows.getScaledFuelDrainEffect(reference)
+    return 1 + (Bellows.MAX_FUEL_DRAIN - 1) * Bellows.getTimeFactor(reference)
+end
+
+function Bellows.getScaledHeatEffect(reference)
+    local factor = Bellows.getTimeFactor(reference)
+    if factor > 0 then return 1 + (Bellows.MAX_HEAT_EFFECT - 1) * factor end
 end
 
 ---Get bellows data for fuel consumer
@@ -159,14 +139,8 @@ function Bellows.use(reference)
         return
     end
 
-    ---@param node niNode
-    for node in table.traverse{ attachNode } do
-        if node.controller and node.controller:isInstanceOfType(ni.type.NiGeomMorpherController) then
-            logger:debug("Starting bellows morph controller on node: %s", node.name)
-            node.controller.frequency = 1
-            node.controller.lastScaledTime = 0
-        end
-    end
+    reference.tempData.bellowsAnimStartTime = os.clock()
+    updateControllers(attachNode, 0, true)
 
     if reference.data.isLit then
         tes3.playSound{
@@ -175,7 +149,6 @@ function Bellows.use(reference)
         }
     end
     reference.data.lastBellowsUseTime = tes3.getSimulationTimestamp()
-    reference.data.bellowsAnimStartTime = os.clock()
     bellowsRefManager:addReference(reference)
 end
 
@@ -183,37 +156,17 @@ end
 ---@param reference tes3reference The fuel consumer reference with bellows attached
 ---@return niNode|nil The attach node or nil if not found
 function Bellows.getAttachNode(reference)
-    return reference.sceneNode:getObjectByName("ATTACH_BELLOWS")
+    local sceneNode = reference.sceneNode
+    return sceneNode and sceneNode:getObjectByName("ATTACH_BELLOWS")
 end
 
----Check if lastScaledTime is between 0 and 1
----@param reference tes3reference The fuel consumer reference with bellows attached
----@return boolean True if bellows is animating
 function Bellows.isAnimating(reference)
-    local animationTime = Bellows.getAnimationTime(reference)
-    if animationTime > 0 and animationTime < 1 then
-        return true
-    end
-    return false
+    return getElapsed(reference) ~= nil
 end
 
----get animation time, scaled to between 0 and 1
----@param reference tes3reference The fuel consumer reference with bellows attached
----@return number Normalised animation time between 0 and 1
+---Return the visual pump's normalized progress independently of native updates.
 function Bellows.getAnimationTime(reference)
-    local attachNode = Bellows.getAttachNode(reference)
-    if not attachNode then
-        return 0
-    end
-    ---@param node niNode
-    for node in table.traverse{ attachNode } do
-        if node.controller and node.controller:isInstanceOfType(ni.type.NiGeomMorpherController) then
-            local lastScaledTime = node.controller.lastScaledTime or 0
-            return math.remap(lastScaledTime, 0, Bellows.ANIMATION_DURATION, 0, 1.1)
-
-        end
-    end
-    return 0
+    return (getElapsed(reference) or 0) / Bellows.ANIMATION_DURATION
 end
 
 ---Check if id is bellows
@@ -228,27 +181,16 @@ function Bellows.hasBellows(reference)
     return bellowsId ~= nil
 end
 
----When attached, set lastScaledTime to ANIMATION_DURATION to prevent immediate animation
----And then set flag to active
----@param reference tes3reference The fuel consumer reference with bellows attached
----@param attachNode niNode The attach node for the bellows
+---Park a newly attached mesh or resume an in-progress pump after a scene rebuild.
 function Bellows.attach(reference, attachNode)
-    if not attachNode then
-        return
-    end
-    ---@param node niNode
-    for node in table.traverse{ attachNode } do
-        if node.controller and node.controller:isInstanceOfType(ni.type.NiGeomMorpherController) then
-            ---@type niTimeController
-            local controller = node.controller
-            controller.frequency = 0
-            controller.lastScaledTime = Bellows.ANIMATION_DURATION + 10
-        end
-    end
-
+    if not attachNode then return end
+    reference.data.bellowsAnimStartTime = nil -- Remove old saved process timestamps.
+    updateControllers(attachNode, getElapsed(reference), true)
 end
 
 function Bellows.remove(reference)
+    reference.tempData.bellowsAnimStartTime = nil
+    bellowsRefManager:removeReference(reference)
     reference.data.bellowsId = nil
     reference.data.lastBellowsUseTime = nil
 end

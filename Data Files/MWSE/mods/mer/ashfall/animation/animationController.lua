@@ -1,19 +1,10 @@
 local helper = require("mer.ashfall.common.helperFunctions")
 local common = require("mer.ashfall.common.common")
+local sitting = require("mer.ashfall.animation.sitting")
 local logger = common.createLogger("animationController")
 local this = {}
 
-local data = {
-    mesh = nil,
-    minutes = nil,
-    callback = nil,
-    previousAnimationMesh = nil,
-    fastTimer = nil,
-    originalTimeScale = nil,
-    speed = nil,
-    sleeping = nil,
-    collisionRef = nil
-}
+local data
 local animConfig = {
     sitSlave = {
         mesh = "ashfall\\anim\\SlaveSitting.nif",
@@ -58,12 +49,6 @@ function this.getLocation(ref)
 end
 
 
-function this.sitDown(e)
-    event.trigger("Ashfall:SitDown")
-    table.copy(animConfig.sitCrossed, e)
-    this.doAnimation(e)
-end
-
 function this.layDown(e)
     event.trigger("Ashfall:LayDown")
     table.copy(animConfig.layBack, e)
@@ -84,17 +69,37 @@ function this.hasAnimFile(animFile)
 end
 
 
-local function onTabUp()
-    logger:debug("Tab pressed up, back to vanity mode")
+local function releaseSeatedPov(animation)
+    if not animation.seatedPovInUse then return end
+    animation.seatedPovInUse = nil
+    if not tes3.hasCodePatchFeature(tes3.codePatchFeature.vanityCameraLock) then return end
+
+    -- MCP can latch the long POV press while Ashfall owns the orbit camera.
+    -- Clear the vanilla hold flag and elapsed hold time before returning camera control.
+    mwse.memory.writeByte{ address = 0x7D00C4, byte = 0 }
+    mwse.memory.writeBytes{ address = 0x7D00CC, bytes = { 0, 0, 0, 0 } }
+end
+
+local function onPovKeyUp()
+    local animation = data
+    if not animation then return end
+    logger:debug("POV key released, returning to vanity mode")
     timer.delayOneFrame(function()
-        tes3.setVanityMode({ enabled = true })
+        if data == animation then
+            releaseSeatedPov(animation)
+            tes3.setVanityMode({ enabled = true })
+        end
     end)
 end
 
-local function onTabDown()
-    logger:debug("Tab pressed down, allowing mouse look")
+local function onPovKeyDown()
+    local animation = data
+    animation.seatedPovInUse = animation.wasInThirdPerson ~= nil
+    logger:debug("POV key pressed, allowing mouse look")
     timer.delayOneFrame(function()
-        tes3.setVanityMode({ enabled = false })
+        if data == animation then
+            tes3.setVanityMode({ enabled = false })
+        end
     end)
 end
 
@@ -103,12 +108,10 @@ end
 local function checkKeyPress(e)
     if tes3ui.menuMode() then return end
     if e.keyCode == 183 then return end --allow screenshots
-    --If this is tab being pressed down --only for non-location, moving messing up camera
     local togglePovKey = tes3.getInputBinding(tes3.keybind.togglePOV).code
 
     if e.keyCode == togglePovKey then
-        logger:debug("Pressed toggle POV key")
-        onTabDown()
+        onPovKeyDown()
         return
     end
     logger:debug("Detected Key Press, cancelling")
@@ -150,22 +153,20 @@ local function stopAnimation()
     data.previousAnimationMesh = nil
 end
 
-local function doSlowTime(e)
-    tes3.worldController.deltaTime = e.delta * (data and data.speed or 1)
-    if not data then logger:debug("doSlowTime no data") end
-end
-
-
 local function startFastTime(e)
     local timeScaleMulti = e.timeScaleMulti or 1.0
-    local deltaMulti = math.clamp( timeScaleMulti, 1, 4)
-    data.speed = deltaMulti
-
-
+    e.speed = math.clamp(timeScaleMulti, 1, 4)
     local timeScale = tes3.findGlobal("TimeScale")
-    data.originalTimeScale = timeScale.value
+    e.originalTimeScale = timeScale.value
     timeScale.value = timeScale.value * timeScaleMulti
-    event.register("enterFrame", doSlowTime)
+    local function scaleTime(frame)
+        -- A callback queued before unregistration can still run this frame.
+        if e.scaleTime == scaleTime then
+            tes3.worldController.deltaTime = frame.delta * e.speed
+        end
+    end
+    e.scaleTime = scaleTime
+    event.register("enterFrame", scaleTime)
 
     logger:debug("Starting Fast Time with timescale at %sx speed, new timescale = %s",
         timeScaleMulti,
@@ -173,19 +174,82 @@ local function startFastTime(e)
     )
 end
 
-local function stopFastTime()
-    logger:debug("Stopping fast time, setting timescale back to %s", data.originalTimeScale)
+local function stopFastTime(e)
+    logger:debug("Stopping fast time, setting timescale back to %s", e.originalTimeScale)
     local timeScale = tes3.findGlobal("TimeScale")
-    timeScale.value = data.originalTimeScale
-    event.unregister("enterFrame", doSlowTime)
+    timeScale.value = e.originalTimeScale
+    local scaleTime = e.scaleTime
+    e.scaleTime = nil
+    event.unregister("enterFrame", scaleTime)
+    e.speed = nil
 end
 
 
 local function getHoursPassed()
     return ( tes3.worldController.daysPassed.value * 24 ) + tes3.worldController.hour.value
 end
---local wasIn3rdPerson
+
+local function startRecovery(e)
+    if not e.recovering then return end
+    e.lastRecovered = getHoursPassed()
+    e.statRecoveryTimer = timer.start{
+        duration = 0.1,
+        type = timer.real,
+        iterations = -1,
+        callback = function()
+            local hoursPassed = getHoursPassed()
+            common.helper.recoverStats{ resting = e.sleeping, interval = hoursPassed - e.lastRecovered }
+            e.lastRecovered = hoursPassed
+        end,
+    }
+end
+
+local function stopRecovery(e)
+    if not e.statRecoveryTimer then return end
+    e.statRecoveryTimer:cancel()
+    e.statRecoveryTimer = nil
+end
+
+function this.sitDown(e)
+    if not e.seatRef then
+        if tes3.getVanityMode() then
+            e.wasInThirdPerson = tes3.mobilePlayer.animationController.useThirdPersonAfterVanityCameraDone
+        else
+            e.wasInThirdPerson = tes3.is3rdPerson()
+        end
+        event.trigger("Ashfall:SitDown")
+        table.copy(animConfig.sitCrossed, e)
+        this.doAnimation(e)
+        return
+    end
+    if data then return end
+    local waitingBefore
+    local waiting = false
+    e.releasePov = releaseSeatedPov
+    e.startWaiting = function()
+        waitingBefore = common.data.isWaiting
+        waiting = true
+        common.data.isWaiting = true
+        startRecovery(e)
+        if e.timeScaleMulti or e.deltaMulti then
+            startFastTime(e)
+        end
+    end
+    e.stopWaiting = function()
+        if not waiting then return end
+        waiting = false
+        if e.speed then stopFastTime(e) end
+        stopRecovery(e)
+        common.data.isWaiting = waitingBefore
+    end
+    e.getPlaybackSpeed = function()
+        return e.speed or 1
+    end
+    sitting.start(e, this.hasAnimFile)
+end
+
 function this.doAnimation(e)
+    sitting.cancel(true)
     logger:debug("do animation")
     data = e
     if data.collisionRef then
@@ -226,22 +290,7 @@ function this.doAnimation(e)
             common.helper.movePlayer(data.location)
         end)
     end
-    if data.recovering then
-        logger:debug("recovering: true")
-        local interval = 0.1 --real seconds
-        data.lastRecovered = getHoursPassed()
-        data.statRecoveryTimer = timer.start{
-            duration = interval,
-            type = timer.real,
-            iterations = -1,
-            callback = function()
-                local hoursPassed = getHoursPassed()
-                data.timeSinceLastRecovered = hoursPassed - data.lastRecovered
-                common.helper.recoverStats{ resting = data.sleeping, interval = data.timeSinceLastRecovered }
-                data.lastRecovered = hoursPassed
-            end
-        }
-    end
+    startRecovery(data)
 
     tes3.setVanityMode({ enabled = true })
     helper.disableControls()
@@ -249,7 +298,7 @@ function this.doAnimation(e)
     tes3.mobilePlayer.controlsDisabled = false
 
     event.register("save", blockSave)
-    event.register("keyUp", onTabUp, { filter = tes3.getInputBinding(tes3.keybind.togglePOV).code })
+    event.register("keyUp", onPovKeyUp, { filter = tes3.getInputBinding(tes3.keybind.togglePOV).code })
     event.register("keyDown", checkKeyPress)
     event.register("Ashfall:WakeUp", this.cancel)
 
@@ -263,6 +312,7 @@ function this.doAnimation(e)
 end
 
 function this.cancel()
+    if sitting.cancel(true) then return end
     if not data then return end
     logger:debug("Cancelling")
     tes3.runLegacyScript({command = 'DisablePlayerLooking'}); ---@diagnostic disable-line
@@ -279,17 +329,16 @@ function this.cancel()
     end
     if data.speed then
         logger:debug("Stopping fast time")
-        stopFastTime()
+        stopFastTime(data)
     end
     if data.previousLocation then
         logger:debug("Returning to previous location")
         common.helper.movePlayer(data.previousLocation)
         common.helper.togglePlayerCollision(true)
     end
-    if data.recovering then
-        logger:debug("Removing recovery")
+    if data.statRecoveryTimer then
+        stopRecovery(data)
         common.data.recoveringFatigue = false
-        data.statRecoveryTimer:cancel()
     end
     if data.sleeping then
         logger:debug("disabling isSleeping")
@@ -304,11 +353,19 @@ function this.cancel()
         end
     end
     logger:debug("Enabling controls and setting vanity to false, unregistering events")
+    local wasInThirdPerson = data.wasInThirdPerson
+    releaseSeatedPov(data)
     helper.enableControls()
-    tes3.setVanityMode({ enabled = false })
+    if wasInThirdPerson ~= nil then
+        -- Vanity remembers the view from the last time it started, including after mouse look.
+        tes3.mobilePlayer.animationController.useThirdPersonAfterVanityCameraDone = wasInThirdPerson
+    end
+    if tes3.getVanityMode() then
+        tes3.setVanityMode({ enabled = false })
+    end
     event.unregister("save", blockSave)
     event.unregister("keyDown", checkKeyPress)
-    event.unregister("keyUp", onTabUp, { filter = tes3.getInputBinding(tes3.keybind.togglePOV).code })
+    event.unregister("keyUp", onPovKeyUp, { filter = tes3.getInputBinding(tes3.keybind.togglePOV).code })
     event.unregister("Ashfall:WakeUp", this.cancel)
 
     if data.callback then
@@ -317,6 +374,20 @@ function this.cancel()
     end
     data = nil
     tes3.runLegacyScript({command = 'EnablePlayerLooking'}); ---@diagnostic disable-line
+
+    if wasInThirdPerson ~= nil then
+        -- A frame timer can run in the same input frame. Let the native camera update first.
+        timer.delayOneFrame(function()
+            timer.delayOneFrame(function()
+                if data or tes3.is3rdPerson() == wasInThirdPerson then return end
+                if wasInThirdPerson then
+                    tes3.force3rdPerson()
+                else
+                    tes3.force1stPerson()
+                end
+            end)
+        end)
+    end
 end
 
 

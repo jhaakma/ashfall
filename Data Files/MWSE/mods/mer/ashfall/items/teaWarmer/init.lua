@@ -73,7 +73,7 @@ end
 local function pickup(teaWarmer)
     timer.delayOneFrame(function()
         logger:debug("Picking up tea warmer")
-        common.helper.pickUp(teaWarmer)
+        common.helper.pickUpToInventory(teaWarmer)
     end)
 end
 

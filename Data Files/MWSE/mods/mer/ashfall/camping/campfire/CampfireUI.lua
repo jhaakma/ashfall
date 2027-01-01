@@ -1,5 +1,7 @@
 local Bellows = require("mer.ashfall.camping.Bellows")
 local HeatUtil = require("mer.ashfall.heat.HeatUtil")
+local HeatCurve = require("mer.ashfall.heat.HeatCurve")
+local PotteryTooltips = require("mer.ashfall.clay.PotteryTooltips")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 
 ---UI-related functions for campfire tooltips and displays
@@ -12,7 +14,7 @@ local CampfireUI = {}
 ---@param fuelLevel number The fuel level value
 local function createFuelLabel(tooltip, fuelLevel)
     tooltip:createLabel{
-        text = string.format("Fuel: %.1f", fuelLevel)
+        text = fuelLevel < 0.1 and "Fuel: <0.1" or string.format("Fuel: %.1f", fuelLevel)
     }
 end
 
@@ -22,7 +24,7 @@ end
 ---@return number normalisedHeat The normalized heat value (0-1)
 local function createHeatLabel(tooltip, heat)
     local heatLabel = tooltip:createLabel{
-        text = string.format("Heat: %d", heat * 100)
+        text = heat > 0 and heat < 0.1 and "Heat: <0.1" or string.format("Heat: %.1f", math.floor(heat * 10) / 10)
     }
 
     local normalisedHeat = math.clamp(
@@ -50,10 +52,11 @@ local function createFiringTempLabel(tooltip, heat)
 
     -- Determine which stage is currently active based on heat
     local activeStage = Campfire.getStageForHeat(heat)
+    if heat > 0 and not activeStage then activeStage = Campfire.STAGES.cooking end
     -- Create labels for each stage
     for i, stage in ipairs(Campfire.ORDERED_STAGES) do
         local label = innerBlock:createLabel{
-            text = stage.name
+            text = i == 1 and stage.name or string.format("%s %d", stage.name, stage.minTemp)
         }
 
         -- Active stage gets its designated color, inactive stages are greyed out
@@ -102,8 +105,23 @@ function CampfireUI.createTooltip(campfireRef, tooltip)
 
         createFuelLabel(tooltip, fuelLevel)
         createHeatLabel(tooltip, heat)
-        createFiringTempLabel(tooltip, heat)
-        createBellowsLabel(tooltip, campfireRef)
+        local kiln = require("mer.ashfall.clay.Kiln").isKiln(campfireRef.object.id)
+        if not kiln then
+            createFiringTempLabel(tooltip, heat)
+            createBellowsLabel(tooltip, campfireRef)
+        elseif campfireRef.data.isLit and Bellows.isBellowsActive(campfireRef) then
+            tooltip:createLabel{ text = "Bellows active" }.color = { 0.5, 0.8, 0.2 }
+        end
+        -- A kiln shows each threshold once. At temperature the duration replaces the target.
+        local snap = heat >= Campfire.STAGES.firing.minTemp and HeatCurve.snapshotFuelConsumer(campfireRef)
+        for _, stage in ipairs({ Campfire.STAGES.glazing, Campfire.STAGES.firing }) do
+            if heat >= stage.minTemp then
+                local hours = HeatCurve.hoursAbove(snap, stage.minTemp)
+                tooltip:createLabel{ text = PotteryTooltips.heatWindow(stage.name, hours) }.color = stage.color
+            elseif kiln then
+                tooltip:createLabel{ text = string.format("%s at %d", stage.name, stage.minTemp) }.color = {0.5, 0.5, 0.5}
+            end
+        end
     end
 end
 

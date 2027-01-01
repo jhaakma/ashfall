@@ -3,7 +3,8 @@ local logger = common.createLogger("activatorMenuConfig")
 local itemTooltips = require("mer.ashfall.ui.itemTooltips")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 local CampfireUI = require("mer.ashfall.camping.campfire.CampfireUI")
-local Bellows = require("mer.ashfall.camping.Bellows")
+local config = require("mer.ashfall.config").config
+local useBellows = require("mer.ashfall.activators.config.menuFunctions.useBellows")
 
 local function centerText(element)
     element.autoHeight = true
@@ -18,6 +19,7 @@ end
 ---@field command function|nil **Optional** A function to be called when this node is activated.
 ---@field shiftCommand function|string|nil **Optional** A function to be called when this node is activated with the shift key pressed.
 ---@field tooltipExtra function|nil **Optional** A function which populates the tooltip with extra information.
+---@field replaceNativeTooltip boolean|nil **Optional** Show this attachment's tooltip in place of the parent fuel tooltip when directly aimed at.
 
 ---@type table<string, Ashfall.Activator.ActivatorMenuConfig>
 local ActivatorMenuConfig = {}
@@ -92,6 +94,10 @@ ActivatorMenuConfig.nodeMapping = {
             "destroy",
 
         },
+        tooltipExtra = CampfireUI.createTooltip,
+    },
+    ASHFALL_OVEN = {
+        menuCommands = { "lightFire", "addFirewood", "extinguish", "disassemble" },
         tooltipExtra = CampfireUI.createTooltip,
     },
     ASHFALL_KILN =  {
@@ -204,15 +210,18 @@ ActivatorMenuConfig.nodeMapping = {
     },
     ATTACH_BELLOWS = {
         idPath = "bellowsId",
+        replaceNativeTooltip = true,
         menuCommands = {
+            useBellows,
             "removeBellows",
         },
-        shiftCommand = "useBellows",
+        shiftCommand = useBellows,
         tooltipExtra = function(reference, tooltip)
-            if Bellows.hasBellows(reference) then
-                local modifierString = common.helper.getModifierKeyString()
-                local text = string.format("Press %s+Activate to use", modifierString)
-                local bellowsLabel = tooltip:createLabel({ text = text })
+            if useBellows.showRequirements(reference) and useBellows.enableRequirements(reference) then
+                local keyCode = config.modifierHotKey.keyCode
+                local modifier = (keyCode == tes3.scanCode.lShift or keyCode == tes3.scanCode.rShift)
+                    and "Shift" or common.helper.getModifierKeyString()
+                local bellowsLabel = tooltip:createLabel({ text = modifier .. "+Activate to use" })
                 centerText(bellowsLabel)
             end
         end,
