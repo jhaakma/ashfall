@@ -13,14 +13,16 @@ local cushions = {
     ashfall_cushion_sq_05 = { height = 10 },
     ashfall_cushion_sq_06 = { height = 10 },
     ashfall_cushion_sq_07 = { height = 10 },
-    ashfall_cush_crft_01 = { height = 5 },
+    ashfall_cush_crft_01 = { height = 5, seatCompression = 3, seatForward = 14 },
 }
 
 local Cushion = require("mer.ashfall.items.cushion")
 for id, data in pairs(cushions) do
     Cushion.register{
         id = id,
-        height = data.height
+        height = data.height,
+        seatCompression = data.seatCompression,
+        seatForward = data.seatForward
     }
 end
 
