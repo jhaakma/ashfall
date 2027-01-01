@@ -13,6 +13,7 @@ local ShapingMenu = require("mer.ashfall.clay.ShapingMenu")
 local Decals = require("mer.ashfall.clay.Visuals.PotteryDecals")
 local DampVisuals = require("mer.ashfall.clay.Dampness.DampVisuals")
 local ClayWorking = require("mer.ashfall.clay.ClayWorking")
+local ShapingAnimation = require("mer.ashfall.clay.ShapingAnimation")
 ---@class Ashfall.PotteryWheel: ItemInstance
 ---@field data Ashfall.SpinningWheelData
 ---@field registeredSpinningWheels table<string, boolean>
@@ -78,64 +79,19 @@ function PotteryWheel:getAttachNode()
         and self.reference.sceneNode:getObjectByName(PotteryWheel.ATTACH_NODE_NAME)
 end
 
-local NormalsHack = require("mer.ashfall.clay.Util.NormalsHack")
-
--- A wheel mesh can have several forming stages, each with its own morph.
--- Keep the loaded lump's original normals and only update visible morphs.
-function PotteryWheel.prepareNormals(mesh)
-    local stages = {}
-    for shape in table.traverse{ mesh } do
-        if shape:isInstanceOfType(tes3.niType.NiTriShape) then
-            local controller = shape.controller
-            while controller do
-                if controller.active and controller:isInstanceOfType(tes3.niType.NiGeomMorpherController) then
-                    local update = NormalsHack.prepare(shape.data, shape.name == "Forming Clay")
-                    stages[#stages + 1] = { shape = shape, update = update }
-                    break
-                end
-                controller = controller.nextController
-            end
-        end
-    end
-    assert(#stages > 0, "Missing wheel animation geometry")
-    return function()
-        for _, stage in ipairs(stages) do
-            if not stage.shape.appCulled then
-                stage.update()
-                stage.shape.data:markAsChanged()
-            end
-        end
-    end
-end
-
 -- Each preview owns its geometry. Pause before attachment so no time elapses
 -- while the menu is open and a previous spin cannot supply the starting pose.
-local function createPreview(recipe)
+local function createPreview(recipe, attachNode)
     local path = recipe.animationMesh
-    if recipe.craftingMethod == "hand" then
+    if recipe.craftingMethod == "hand" and not path then
         path = recipe.clayAmount > 1 and "ashfall\\clay\\clay_base_2.nif" or "ashfall\\clay\\clay_base.nif"
     end
     assert(type(path) == "string" and path ~= "", "Missing pottery preview path")
-    local mesh = assert(tes3.loadMesh(path, false), "Missing pottery preview mesh")
-    local controllers = {}
-    local fixNormals
-    if recipe.craftingMethod == "wheel" then
-        fixNormals = PotteryWheel.prepareNormals(mesh)
-        fixNormals()
-    end
-    for node in table.traverse{ mesh } do
-        local controller = node.controller
-        while controller do
-            if controller.active then
-                controllers[#controllers + 1] = controller
-                controller.active = false
-            end
-            controller = controller.nextController
-        end
-    end
-    mesh.name = "Ashfall_ClayMesh"
-    DampVisuals.update(mesh, 1.0)
-    return { mesh = mesh, id = recipe.id, controllers = controllers, fixNormals = fixNormals, tempered = false }
+    local scale = recipe.craftingMethod == "hand" and recipe.animationMesh and attachNode.worldTransform.scale
+    local preview = ShapingAnimation.createPreview(path, recipe.animationMesh ~= nil, scale)
+    DampVisuals.update(preview.mesh, 1.0)
+    preview.id, preview.tempered = recipe.id, false
+    return preview
 end
 
 ---@param recipe? Ashfall.PotteryRecipe
@@ -146,14 +102,15 @@ function PotteryWheel:setPreviewClay(recipe, tempered)
     local previous = attachNode:getObjectByName("Ashfall_ClayMesh")
     local preview = self.preview
     if not recipe or not preview or preview.id ~= recipe.id or preview.mesh ~= previous then
-        if previous then attachNode:detachChild(previous) end
+        ShapingAnimation.removePreview(preview, true)
+        if previous and previous.parent == attachNode then attachNode:detachChild(previous) end
         self.preview = nil
         if recipe then
-            local ok, result = pcall(createPreview, recipe)
+            local ok, result = pcall(createPreview, recipe, attachNode)
             if ok then
                 preview = result
                 self.preview = preview
-                attachNode:attachChild(preview.mesh)
+                ShapingAnimation.attachPreview(preview, attachNode)
             else
                 logger:error("Cannot preview %s: %s", recipe.id, result)
             end
@@ -338,7 +295,11 @@ function PotteryWheel:startSpinning(recipe, tempered, applyTemper)
 end
 
 function PotteryWheel:startHandShaping(recipe, tempered, applyTemper)
-    local canStart = not self:isAnimating() and recipe.craftingMethod == "hand" and recipe:canCraft()
+    local attachNode = self:getAttachNode()
+    local canStart = attachNode and not self:isAnimating() and recipe.craftingMethod == "hand" and recipe:canCraft()
+    if canStart and recipe.animationMesh then
+        canStart = self:setPreviewClay(recipe, tempered or applyTemper)
+    end
     local refund = canStart and takeShapingMaterials(recipe.clayAmount, tempered, applyTemper)
     if not refund then
         if self.preview then self:setPreviewClay() end
@@ -355,9 +316,18 @@ function PotteryWheel:startHandShaping(recipe, tempered, applyTemper)
         local pottery = recipe:canCraft() and self:createShapedPottery(recipe, tempered or applyTemper)
         finish(not not pottery, false)
         return pottery
-    end)
+    end, {
+        parent = attachNode,
+        preview = recipe.animationMesh and self.preview,
+        tempered = tempered or applyTemper,
+        onCancel = function(changedSave) finish(false, changedSave) end,
+    })
     if not ok then logger:error("Could not start shaping %s: %s", recipe.id, started) end
-    if not ok or not started then finish(false, false) end
+    if not ok or not started then
+        finish(false, false)
+    elseif recipe.animationMesh then
+        self.preview = nil
+    end
 end
 
 function PotteryWheel:setAnimatingState(isAnimating)

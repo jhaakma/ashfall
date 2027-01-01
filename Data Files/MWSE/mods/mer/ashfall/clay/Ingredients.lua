@@ -4,17 +4,24 @@ local logger = require("mer.ashfall.common.common").createLogger("PotteryIngredi
 
 local Ingredients = {}
 local scope = require("mer.ashfall.clay.tuning").nearbyIngredients
+local carriedScope = { maxDistance = 0, ignoreNearbyContainers = true }
 
-function Ingredients.getStored(refresh)
+function Ingredients.getStored(refresh, carriedOnly)
     if refresh then MaterialStorage.clearNearbyMaterialsCache() end
-    return MaterialStorage.getNearbyMaterials(scope)
+    return MaterialStorage.getNearbyMaterials(carriedOnly and carriedScope or scope)
 end
 
-function Ingredients.getSources(id, refresh)
+function Ingredients.getSources(id, refresh, options)
     local sources = {}
     id = id:lower()
-    for _, row in ipairs(Ingredients.getStored(refresh)) do
-        if row.item.id:lower() == id then sources[#sources + 1] = row end
+    local carriedOnly = options and options.carriedOnly
+    local excluded = options and options.excludeReference
+    for _, row in ipairs(Ingredients.getStored(refresh, carriedOnly)) do
+        local source = row.storedIn
+        if row.item.id:lower() == id and (not excluded or source ~= excluded)
+            and (not carriedOnly or source and not source.deleted and not source.disabled) then
+            sources[#sources + 1] = row
+        end
     end
     return sources
 end

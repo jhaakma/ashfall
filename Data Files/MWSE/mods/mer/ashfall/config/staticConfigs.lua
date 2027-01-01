@@ -605,6 +605,7 @@ this.utensils = {
     }
 
 }
+this.utensils.ashfall_pot_hand = table.deepcopy(this.utensils.ashfall_pot1)
 table.copy(this.utensils, this.bottleList)
 
 this.dynamicCampfireKettles = {

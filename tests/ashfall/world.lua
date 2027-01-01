@@ -163,6 +163,7 @@ local function wheelFixture()
         return {}
     end
     local wheel = f.require("mer.ashfall.clay.PotteryWheel")
+    local shapingAnimation = f.require("mer.ashfall.clay.ShapingAnimation")
     f.tes3.niType = { NiTriShape = 1, NiGeomMorpherController = 2 }
     f.table = setmetatable({
         traverse = function(nodes)
@@ -188,7 +189,7 @@ local function wheelFixture()
     local instance = setmetatable({
         reference = { tempData = {} }, data = {},
         attachAnimNode = function(self)
-            return wheel.prepareNormals(self:getAttachNode():getObjectByName("Ashfall_ClayAnimMesh"))
+            return shapingAnimation.prepareNormals(self:getAttachNode():getObjectByName("Ashfall_ClayAnimMesh"))
         end,
         removeAnimNode = noop,
         spin = function() f.spins = f.spins + 1 end,
@@ -345,7 +346,7 @@ local function selectionFixture(extraHandRecipe, useRegisteredCups)
             return method == "wheel" and { second, first } or { handRecipe, extraHandRecipe }
         end
         recipes.getRecipeByRawItemId = function(id)
-            return ({ cup = first, tea = second, lamp = handRecipe })[id]
+            return ({ cup = first, tea = second, lamp = handRecipe })[id] or extraHandRecipe and extraHandRecipe.id == id and extraHandRecipe
         end
     end
     f.require("mer.ashfall.clay.Dampness.DampVisuals").update = function(node) node.damp = true end
@@ -358,20 +359,22 @@ local function selectionFixture(extraHandRecipe, useRegisteredCups)
         assert(cache == false)
         assert(path == "cup.nif" or path == "tea.nif"
             or path:lower() == "ashfall\\pot\\cup1_anim.nif"
+            or path == "ashfall\\clay\\cup_hand_a.nif" or path == "hand.nif"
             or path == "ashfall\\clay\\clay_base.nif" or path == "ashfall\\clay\\clay_base_2.nif")
         if f.missing then return nil end
         local off = { active = false }
-        local morph = { active = true, kind = 2, isInstanceOfType = isType, nextController = off }
-        local vis = { active = true, isInstanceOfType = isType, nextController = morph }
+        local morph = { active = true, kind = 2, isInstanceOfType = isType, nextController = off, lowKeyFrame = 0, highKeyFrame = 3 }
+        local vis = { active = true, isInstanceOfType = isType, nextController = morph, lowKeyFrame = 0, highKeyFrame = 3 }
         local child = { data = {}, kind = 1, isInstanceOfType = isType, controller = vis }
-        return { path = path, children = { child }, vis = vis, morph = morph, off = off }
+        return { path = path, scale = 1, children = { child }, vis = vis, morph = morph, off = off, update = noop }
     end
     local attach = {
-        attachChild = function(_, node)
+        worldTransform = { scale = 1 },
+        attachChild = function(self, node)
             assert(not f.node and not node.vis.active and not node.morph.active)
-            f.node = node
+            f.node, node.parent = node, self
         end,
-        detachChild = function(_, node) assert(node == f.node); f.node = nil end,
+        detachChild = function(_, node) assert(node == f.node); f.node, node.parent = nil, nil end,
         getObjectByName = function(_, name) if f.node and f.node.name == name then return f.node end end,
         update = noop, updateEffects = noop,
     }
@@ -407,6 +410,34 @@ suite:test("The configured wheel Cup opens at Pottery 25 and the hand Cup stays 
     f.timer.drain()
     suite:expect(f.shaped).toBe(1)
     suite:expect(f.xp).toBe(27)
+end)
+
+suite:test("Selecting built-in hand morphs freezes the first pose and reuses the same attached clip", function()
+    local recipe = { id = "hand_clay", name = "Hand clay", clayAmount = 1, craftingMethod = "hand",
+        animationMesh = "hand.nif", canCraft = function() return true end, difficulty = 10 }
+    local f, wheel, buttons = selectionFixture(recipe)
+    wheel.reference.sceneNode = {}
+    wheel:getAttachNode().worldTransform.scale = 1.5
+    local mobile = f.tes3.mobilePlayer
+    mobile.controlsDisabled, mobile.jumpingDisabled, mobile.attackDisabled, mobile.magicDisabled = false, false, false, false
+    local clock = { value = 1 }
+    f.tes3.findGlobal = function() return clock end
+    buttons["Ashfall:PotteryShapeTab_hand"].mouseClick()
+    buttons["Ashfall:PotteryShapeButton_hand_clay"].mouseClick()
+    local frozen = f.node
+    assert(frozen.path == recipe.animationMesh and frozen.morph.frequency == 0)
+    assert(not frozen.morph.active and not frozen.vis.active and frozen.scale == 2 / 3)
+    buttons["Ashfall:ShapingMenuConfirmButton"].mouseClick()
+    f.timer.tick()
+    assert(f.node == frozen and frozen.name == "Ashfall_ShapingAnimation" and not wheel.preview)
+    assert(frozen.morph.active and frozen.vis.active and frozen.morph.phase == 0 and frozen.scale == 2 / 3)
+    f.event.trigger("enterFrame", { delta = 1.5 })
+    assert(frozen.morph.phase == 1.5 and f.shaped == 0 and f.spins == 0)
+    f.event.trigger("enterFrame", { delta = 1.5 })
+    assert(frozen.morph.phase == 3 and f.shaped == 0)
+    f.event.trigger("enterFrame", { delta = 0.01 })
+    assert(f.shaped == 1 and f.spins == 0 and not f.node and not wheel:isAnimating())
+    assert(f.pottery.objectId == recipe.id and clock.value == 1.1 and not mobile.controlsDisabled)
 end)
 
 suite:test("Selecting a recipe pauses its own mesh and confirmation resumes the same controllers", function()

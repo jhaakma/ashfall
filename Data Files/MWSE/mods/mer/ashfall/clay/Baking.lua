@@ -7,6 +7,7 @@ local PotteryHeat = require("mer.ashfall.heat.PotteryHeat")
 local LiquidContainer = require("mer.ashfall.liquid.LiquidContainer")
 local CraftingFramework = require("CraftingFramework")
 local Ingredients = require("mer.ashfall.clay.Ingredients")
+local ShapingAnimation = require("mer.ashfall.clay.ShapingAnimation")
 
 local Baking = {}
 local logger = common.createLogger("Baking")
@@ -593,7 +594,8 @@ local function prepare(handle, getWater, cursorHit)
     local function startMix()
         if pendingMix ~= handle then return end
         local flour, water = check()
-        if not flour or tes3.mobilePlayer.controlsDisabled then
+        local flourMesh = flour and flour.sceneNode:getObjectByName("Flour")
+        if not flourMesh or tes3.mobilePlayer.controlsDisabled then
             pendingMix = nil
             return
         end
@@ -616,14 +618,25 @@ local function prepare(handle, getWater, cursorHit)
                 end
             end
         end
-        -- Inventory drops are already paused. Preserve the inventory while the jug is on the cursor.
-        common.helper.fadeTimeOut(0, config.mixFadeSeconds, nil, cursorHit, function()
+        local function finishMix(success)
             if pendingMix ~= handle then return end
-            local flour, water = check()
+            local currentFlour, currentWater
+            if success then currentFlour, currentWater = check() end
             pendingVessel = nil
-            if flour then mix(flour, water) end
+            if currentFlour then mix(currentFlour, currentWater) end
             pendingMix = nil
-        end)
+        end
+        -- Inventory drops already paused the world. Keep the inventory open
+        -- and advance the visible flour morph in real time behind the menu.
+        local started = ShapingAnimation.play{
+            reference = flour,
+            source = flourMesh,
+            path = config.mixAnimationMesh,
+            duration = config.mixSeconds,
+            preserveControls = cursorHit,
+            onFinish = finishMix,
+        }
+        if not started then finishMix(false) end
     end
     if cursorHit then
         startMix()

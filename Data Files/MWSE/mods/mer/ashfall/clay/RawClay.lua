@@ -18,7 +18,7 @@ end
 
 
 ---Keep plain stacks and instances with temper separate at each source.
-function RawClay.getPlayerClayLots(refresh)
+function RawClay.getPlayerClayLots(refresh, options)
     local lots = { raw = {}, tempered = {}, rawCount = 0, temperedCount = 0 }
     local function add(source, tempered)
         if source.count <= 0 then return end
@@ -26,7 +26,7 @@ function RawClay.getPlayerClayLots(refresh)
         lots[kind][#lots[kind] + 1] = source
         lots[kind .. "Count"] = lots[kind .. "Count"] + source.count
     end
-    for _, source in ipairs(Ingredients.getSources(RawClay.rawClayId, refresh)) do
+    for _, source in ipairs(Ingredients.getSources(RawClay.rawClayId, refresh, options)) do
         local plainCount = source.count
         for _, data in ipairs(source.itemDatas or {}) do
             -- Inventory variables each describe one item. The stack itself

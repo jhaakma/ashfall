@@ -9,7 +9,7 @@ local function potteryFixture(simulate)
         "bushcrafting.featureFlags", "clay.Visuals.PotteryDecals", "clay.Visuals.GlowVisuals",
         "clay.Dampness.DampVisuals", "clay.Decoration.DecorationMenu", "clay.ShapingMenu",
         "clay.MortarAndPestle", "camping.campfire.Campfire", "heat.HeatUtil", "referenceController",
-        "liquid.LiquidContainer", "clay.Kiln", "bushcrafting.config",
+        "liquid.LiquidContainer", "clay.Kiln", "bushcrafting.config", "clay.Util.NormalsHack",
     }
     get("bushcrafting.config").customRequirements = {}
     get("bushcrafting.featureFlags").isEnabled = function() return false end
@@ -58,6 +58,69 @@ local function potteryFixture(simulate)
             for k, v in pairs(defaults) do if t[k] == nil then t[k] = v end end
         end,
     }, { __index = table })
+    f.tes3.niType = { NiTriShape = "shape", NiGeomMorpherController = "morph" }
+    local function isType(node, kind) return node.kind == kind end
+    f.table.traverse = function(roots)
+        local nodes = {}
+        local function add(node)
+            nodes[#nodes + 1] = node
+            for _, child in ipairs(node.children or {}) do add(child) end
+        end
+        for _, root in ipairs(roots) do add(root) end
+        local i = 0
+        return function()
+            i = i + 1
+            return nodes[i]
+        end
+    end
+    get("clay.Util.NormalsHack").prepare = function() return noop end
+    function f.makeShapingScene()
+        local source = { kind = "shape", appCulled = false, isInstanceOfType = isType }
+        return {
+            children = { source }, original = source, worldTransform = { scale = 1 },
+            isInstanceOfType = isType, getObjectByName = function(_, name) if name == "Flour" then return source end end,
+            attachChild = function(self, mesh)
+                assert(not self.overlay)
+                table.insert(self.children, mesh)
+                self.overlay, mesh.parent = mesh, self
+            end,
+            detachChild = function(self, mesh)
+                assert(self.overlay == mesh and self.children[#self.children] == mesh)
+                table.remove(self.children)
+                self.overlay, mesh.parent = nil, nil
+            end,
+            update = noop, updateEffects = noop,
+        }
+    end
+    f.tes3.loadMesh = function(path, cached)
+        assert(cached == false)
+        f.shapingPlays = (f.shapingPlays or 0) + 1
+        f.shapingPath = path
+        local controller = { kind = "morph", active = true, isInstanceOfType = isType, lowKeyFrame = 0, highKeyFrame = 3 }
+        local shape = { kind = "shape", appCulled = false, isInstanceOfType = isType,
+            controller = controller, data = { markAsChanged = noop } }
+        return {
+            scale = 1, children = { shape }, isInstanceOfType = isType,
+            update = function(_, args)
+                assert(args.controllers and controller.active and controller.frequency == 0)
+                f.shapingPhase = controller.phase
+            end,
+        }
+    end
+    function f.shapingFrame(delta) f.event.trigger("enterFrame", { delta = delta }) end
+    local drain = f.timer.drain
+    f.timer.drain = function()
+        drain()
+        if f.event.count("enterFrame") > 0 then
+            f.shapingFrame(3)
+            f.shapingFrame(0.01)
+            drain()
+        end
+    end
+    local player = f.tes3.mobilePlayer
+    player.controlsDisabled, player.jumpingDisabled, player.attackDisabled, player.magicDisabled = false, false, false, false
+    f.gameHour = { value = 10 }
+    f.tes3.findGlobal = function() return f.gameHour end
     f.math.remap = function(x, a, b, c, d) return c + (x-a)*(d-c)/(b-a) end
     f.now = 1
     f.tes3.getSimulationTimestamp = function() return f.now end
@@ -72,6 +135,9 @@ local function potteryFixture(simulate)
             baseObject = item, object = item, data = {}, tempData = {}, position = vec, orientation = vec,
             supportsLuaData = true, delete = function(ref) ref.deleted = true end,
         }
+        if item.id == "ashfall_raw_clay_01" or item.id == "ashfall_flour_01" then
+            f.last.sceneNode = f.makeShapingScene()
+        end
         return f.last
     end
     f.xp = {}
@@ -125,7 +191,7 @@ suite:test("Hand-shaped cups and bowls unlock at Pottery 10 and wheel variants a
                 suite:expect(recipe:canCraft()).toBe(true)
                 assert(f.recipes.getRecipeByFiredItemId(recipe.firedItemId) == recipe)
                 assert(f.recipes.registeredBrokenActivators[recipe.brokenId])
-                assert((recipe.animationMesh ~= nil) == (method == "wheel"))
+                assert(recipe.animationMesh)
                 found[recipe.id] = true
             end
         end
@@ -271,7 +337,9 @@ local function bakery()
         normals = { { x = 0, y = 0, z = 1, normalize = noop } },
         copy = table.deepcopy, updateModelBound = noop, markAsChanged = noop,
     }
-    f.tes3.loadMesh = function(path)
+    local loadShapingMesh = f.tes3.loadMesh
+    f.tes3.loadMesh = function(path, cached)
+        if path == config.mixAnimationMesh then return loadShapingMesh(path, cached) end
         if path == flour.mesh then
             return { getObjectByName = function(_, name)
                 assert(name == "Flour")
@@ -351,7 +419,7 @@ local function bakery()
     f.tes3.player.object = { inventory = { { object = { name = "Flask" }, variables = { f.water } } } }
     get("liquid.LiquidContainer").createFromInventory = function(_, data) return data end
     f.pile = create{ object = config.flour }
-    f.pile.sceneNode, f.pile.scale, f.pile.cell = {}, 1.25, { iterateReferences = function() return noop end }
+    f.pile.scale, f.pile.cell = 1.25, { iterateReferences = function() return noop end }
     f.pile.position.z, f.pile.orientation.y = 42, 0.3
     f.bottle = create{ object = "test_flask" }
     f.bottle.object.boundingBox = { min = { z = -2 } }
@@ -368,11 +436,7 @@ local function bakery()
         assert(e.rootHeight == -1 and e.maxDistance == 2)
         return { reference = f.support }
     end
-    f.common.helper.fadeTimeOut = function(hours, duration, _, _, onDark)
-        assert(hours == 0 and duration > 0.52)
-        f.fades = (f.fades or 0) + 1
-        f.timer.start{ type = f.timer.real, duration = 0.52, callback = onDark }
-    end
+    f.common.helper.fadeTimeOut = function() error("Dough mixing must show its morph") end
     f.common.helper.isModifierKeyPressed = function() return false end
     f.common.helper.pickUp = function(ref) f.pickedUp = ref end
     f.common.helper.pickUpToInventory = f.common.helper.pickUp
@@ -964,7 +1028,7 @@ suite:test("Placed flour offers pickup or one world dough from the named carried
     suite:expect(f.menu.cancels and f.menu.message:find("Flask") ~= nil).toBe(true)
     suite:expect(action.enableRequirements()).toBe(true)
     suite:expect(f.water.waterAmount).toBe(50)
-    suite:expect(f.fades == nil).toBe(true)
+    suite:expect(f.shapingPlays == nil).toBe(true)
     f.button(f.pile, "Pick Up").callback()
     f.timer.drain()
     suite:expect(f.pickedUp == f.pile).toBe(true)
@@ -972,8 +1036,16 @@ suite:test("Placed flour offers pickup or one world dough from the named carried
     action.callback()
     action.callback()
     f.timer.tick()
-    suite:expect(f.fades).toBe(1)
+    suite:expect(f.shapingPlays).toBe(1)
+    suite:expect(f.pile.sceneNode.original.appCulled).toBe(true)
+    suite:expect(f.shapingPath).toBe(c.mixAnimationMesh)
     suite:expect(f.mixed == nil).toBe(true)
+    f.shapingFrame(c.mixSeconds / 2)
+    suite:expect(f.shapingPhase).toBe(1.5)
+    suite:expect(f.water.waterAmount).toBe(50)
+    f.shapingFrame(c.mixSeconds / 2)
+    suite:expect(f.shapingPhase).toBe(3)
+    suite:expect(f.mixed).toBe(nil)
     f.timer.drain()
     suite:expect(f.pile.deleted).toBe(true)
     suite:expect(f.mixed.cell == f.pile.cell and f.ownership.owner == f.owner).toBe(true)
@@ -991,7 +1063,6 @@ suite:test("Fresh flour at the outlet and redropped flour both make one standard
         f.button(f.quern, "Mill Flour (5/5 Wickwheat)").callback()
         f.timer.drain()
         local pile = f.outputs[#f.outputs]
-        pile.sceneNode = {}
         pile.position.copy = table.deepcopy
         return pile
     end
@@ -1135,7 +1206,7 @@ suite:test("Inventory release mixes while paused and returns the exact partly fi
     f.cursorHit = { reference = f.oven, object = { parent = { name = "Mat" } } }
     drop()
     f.timer.drain()
-    suite:expect(f.fades == nil).toBe(true)
+    suite:expect(f.shapingPlays == nil).toBe(true)
     -- The cursor moved onto flour between indicator ticks. The jug lands off it.
     aim(receiver.parent)
     f.support = nil
@@ -1147,14 +1218,14 @@ suite:test("Inventory release mixes while paused and returns the exact partly fi
     suite:expect(f.droppedWater.waterAmount).toBe(120)
     suite:expect(not f.pile.deleted and not f.mixed).toBe(true)
     f.timer.drain()
-    suite:expect(f.fades).toBe(1)
+    suite:expect(f.shapingPlays).toBe(1)
     suite:expect(f.pile.deleted and f.bottle.deleted).toBe(true)
     suite:expect(f.cursor.item == f.bottle.object and f.cursor.itemData == f.droppedWater).toBe(true)
     suite:expect(f.droppedWater.waterAmount).toBe(95)
     suite:expect(f.water.waterAmount).toBe(50)
 end)
 
-suite:test("A reserved jug redropped during the fade stays with the first dough batch", function()
+suite:test("A reserved jug redropped during the morph stays with the first dough batch", function()
     for _, outcome in ipairs({ "ground", "secondFlour", "cursorOccupied", "inputRemoved" }) do
         local f, receiver, _, drop = cursorFlourFixture()
         local now, timers = 0, {}
@@ -1170,6 +1241,7 @@ suite:test("A reserved jug redropped during the fade stays with the first dough 
                 now = nextTimer.at
                 nextTimer.callback()
             end
+            f.shapingFrame(untilTime - now)
             now = untilTime
         end
         local first, originalBottle = f.pile, f.bottle
@@ -1194,9 +1266,10 @@ suite:test("A reserved jug redropped during the fade stays with the first dough 
         drop()
         if outcome == "cursorOccupied" then f.cursor = { itemData = f.water } end
         if outcome == "inputRemoved" then first:delete() end
-        advance(0.6)
+        advance(0.8)
+        f.shapingFrame(0.01)
         suite:expect(second.deleted).toBe(nil)
-        suite:expect(f.fades).toBe(1)
+        suite:expect(f.shapingPlays).toBe(1)
         if outcome == "inputRemoved" then
             suite:expect(f.mixed).toBe(nil)
             suite:expect(carried.waterAmount).toBe(120)
@@ -1221,7 +1294,6 @@ end)
 
 suite:test("Two flour drops keep the inventory open and reuse one jug without changing its neighbour", function()
     local f, receiver, _, drop = cursorFlourFixture()
-    f.common.helper.fadeTimeOut = f.require("mer.ashfall.common.helperFunctions").fadeTimeOut
     f.tes3.player.data = { Ashfall = {} }
     f.tes3.mobilePlayer.mouseLookDisabled = true
     f.tes3.fadeOut, f.tes3.fadeIn = noop, noop
@@ -1229,7 +1301,7 @@ suite:test("Two flour drops keep the inventory open and reuse one jug without ch
     f.tes3.runLegacyScript = function(e)
         if e.command == "EnableInventoryMenu" then f.closed = true end
     end
-    -- Run the real pickup and fade completion in time order in a paused menu.
+    -- Run the real pickup and visible morph in a paused menu.
     local now, timers = 0, {}
     f.timer.start = function(spec)
         assert(spec.type == f.timer.real)
@@ -1254,6 +1326,8 @@ suite:test("Two flour drops keep the inventory open and reuse one jug without ch
             now = task.at
             task.callback()
         end
+        f.shapingFrame(f.config.mixSeconds)
+        f.shapingFrame(0.01)
         suite:expect(f.tes3ui.findMenu("MenuInventory").visible).toBe(true)
         suite:expect(f.tes3.mobilePlayer.mouseLookDisabled).toBe(true)
         suite:expect(f.cursor.itemData == f.droppedWater and stack.variables[2] == f.cursor.itemData).toBe(true)
@@ -1294,7 +1368,7 @@ suite:test("Dropped vessel mixes only on its actual flour support and stays in t
     f.support = f.pile
     drop()
     f.timer.drain()
-    suite:expect(f.fades == nil).toBe(true)
+    suite:expect(f.shapingPlays == nil).toBe(true)
     aim(receiver)
     local controller = f.require("mer.ashfall.activators.activatorController")
     suite:expect(controller.getDropText(receiver, f.pile, f.bottle.object, f.bottle.itemData)).toBe("Make Dough")
@@ -1316,7 +1390,7 @@ suite:test("Dropped vessel mixes only on its actual flour support and stays in t
     f.droppedWater.kind, f.droppedWater.waterAmount = "clean", 24
     drop()
     f.timer.drain()
-    suite:expect(f.fades == nil).toBe(true)
+    suite:expect(f.shapingPlays == nil).toBe(true)
     f.droppedWater.waterAmount = 25
     drop()
     f.timer.tick()
@@ -1328,7 +1402,7 @@ suite:test("Dropped vessel mixes only on its actual flour support and stays in t
     drop()
     drop()
     f.timer.drain()
-    suite:expect(f.fades).toBe(2)
+    suite:expect(f.shapingPlays).toBe(2)
     suite:expect(f.mixed.scale).toBe(1)
     suite:expect(f.pile.deleted and not f.bottle.deleted).toBe(true)
     suite:expect(f.droppedWater.waterAmount).toBe(0)
@@ -2220,6 +2294,95 @@ suite:test("Hand shaping spends one lump and awards practice only on success", f
     confirm()
     suite:expect(clay.count).toBe(2)
     suite:expect(#f.xp).toBe(1)
+end)
+
+suite:test("Work Clay shapes the rough cooking pot from two placed lumps after the morph", function()
+    local f = potteryFixture()
+    local clay = f.tes3.createReference{ object = "ashfall_raw_clay_01" }
+    local recipe = f.recipes.getRecipeByRawItemId("ashfall_pot_hand_raw")
+    local original = clay.sceneNode.original
+    f.skill.current = 19
+    suite:expect(recipe:canCraft()).toBe(false)
+    f.skill.current = 20
+    clay.count = 1
+    f.working.openCraftMenu(clay)
+    f.menu.okayCallback{ selectedShapeId = recipe.id }
+    suite:expect(clay.sceneNode.overlay).toBe(nil)
+
+    clay.count = 3
+    f.working.openCraftMenu(clay)
+    f.menu.okayCallback{ selectedShapeId = recipe.id }
+    suite:expect(f.menu.clayAmount).toBe(3)
+    suite:expect(original.appCulled).toBe(true)
+    suite:expect(f.event.trigger("save")).toBe(false)
+    f.shapingFrame(1.5)
+    suite:expect(f.shapingPhase).toBe(1.5)
+    suite:expect(clay.count).toBe(3)
+    suite:expect(f.tes3.mobilePlayer.controlsDisabled).toBe(true)
+    f.event.trigger("cellChanged")
+    suite:expect(clay.sceneNode.overlay).toBe(nil)
+    suite:expect(original.appCulled).toBe(false)
+    suite:expect(f.tes3.mobilePlayer.controlsDisabled).toBe(false)
+    suite:expect(clay.count).toBe(3)
+    suite:expect(#f.xp).toBe(0)
+
+    f.menu.okayCallback{ selectedShapeId = recipe.id }
+    f.shapingFrame(3)
+    suite:expect(f.shapingPhase).toBe(3)
+    suite:expect(clay.count).toBe(3)
+    f.shapingFrame(0.01)
+    suite:expect(f.last.object.id).toBe(recipe.id)
+    suite:expect(clay.count).toBe(1)
+    suite:expect(f.xp[1]).toBe(20)
+    suite:expect(f.gameHour.value).toBe(10.1)
+    suite:expect(f.event.trigger("save")).toBe(true)
+    assert(f.raw:new{ reference = f.last }:completeFiring())
+    suite:expect(f.last.object.id).toBe("ashfall_pot_hand")
+    assert(f.recipes.registeredBrokenActivators.ashfall_pot_hand_break)
+end)
+
+suite:test("Work Clay replaces, resumes and clears the exact visible frozen mesh", function()
+    local f = potteryFixture()
+    local clay = f.tes3.createReference{ object = "ashfall_raw_clay_01" }
+    local scene = clay.sceneNode
+    local original = scene.original
+    local hiddenSource = { kind = original.kind, appCulled = true, isInstanceOfType = original.isInstanceOfType }
+    table.insert(scene.children, hiddenSource)
+    clay.count = 3
+    f.skill.current = 20
+    f.working.openCraftMenu(clay)
+    local recipe = f.recipes.getRecipeByRawItemId("ashfall_raw_bowl_01")
+    local pot = f.recipes.getRecipeByRawItemId("ashfall_pot_hand_raw")
+    local function select(selected)
+        assert(f.menu.setGroundPreview(selected, false))
+        assert(original.appCulled and hiddenSource.appCulled)
+        local node = scene.overlay
+        assert(node.name == "Ashfall_ClayMesh" and not node.children[1].appCulled)
+        local controller = node.children[1].controller
+        assert(not controller.active and controller.frequency == 0)
+        return node
+    end
+    local first = select(recipe)
+    local chosen = select(pot)
+    assert(first.parent == nil and chosen ~= first and #scene.children == 3)
+    f.event.trigger("load")
+    assert(not scene.overlay and not original.appCulled and hiddenSource.appCulled)
+    local again = select(pot)
+    f.menu.setGroundPreview()
+    assert(not again.parent and not original.appCulled and hiddenSource.appCulled)
+
+    local frozen = select(pot)
+    f.menu.okayCallback{ selectedShapeId = pot.id, tempered = false }
+    assert(scene.overlay == frozen and frozen.name == "Ashfall_ShapingAnimation")
+    f.shapingFrame(1.5)
+    assert(not frozen.children[1].appCulled and original.appCulled and clay.count == 3)
+    f.event.trigger("cellChanged")
+    assert(not scene.overlay and not original.appCulled and hiddenSource.appCulled and clay.count == 3)
+
+    frozen = select(pot)
+    f.tes3.mobilePlayer.controlsDisabled = true
+    f.menu.okayCallback{ selectedShapeId = pot.id, tempered = false }
+    assert(not frozen.parent and not original.appCulled and clay.count == 3)
 end)
 
 suite:test("Staged hand temper spends one shard for one lump and refunds a failed shape", function()

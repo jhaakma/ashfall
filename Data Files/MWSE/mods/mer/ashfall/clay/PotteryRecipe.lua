@@ -30,7 +30,7 @@ local defaultPotteryRecipeValues = {
 ---@field maxSteepness? number Placement slope limit in radians for the raw and fired items. Zero keeps them upright.
 ---@field isBasic? boolean If true, fired items skip FiredPottery data (no cracks/decoration/damage); heat data may be kept only until pickup
 ---@field clayAmount number (Default: 1) The amount of clay required to shape the pottery item
----@field animationMesh? string Path to the mesh used for the pottery animation. Required if crafting method is "wheel"
+---@field animationMesh? string Path to the shaping mesh. Required for wheel shaping and used for visible hand shaping.
 ---@field craftingMethod? "hand"|"wheel"|"none" (Default: "wheel") The method used to craft the pottery item
 ---@field breakResistance? number (Default: 0.0) A value from 0.0 to 1.0 representing how resistant the item is to breaking during firing. 0.0 = always breaks, 1.0 = never breaks
 ---@field difficulty? number (Default: 10) A value between 1 and 100 representing the difficulty of crafting this item. Determines pottery skill requirement, progress gained on crafting/firing, damage chance, and value of resulting item
