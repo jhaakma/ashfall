@@ -409,13 +409,22 @@ local function bakery()
         f.items[id] = f.items[id] + e.count
         return e.count
     end
-    f.water = { waterAmount = 50, kind = "clean" }
+    f.waterSounds = 0
+    f.water = { waterAmount = 50, kind = "clean", doPlaySound = true }
     function f.water:getLiquidType() return self.kind end
+    function f.water:setPlaySound(enabled) self.doPlaySound = enabled end
+    function f.water:playSound()
+        if self.doPlaySound then f.waterSounds = f.waterSounds + 1 end
+    end
     function f.water:reduce(amount)
         self.waterAmount = self.waterAmount - amount
+        self:playSound()
         return amount
     end
-    function f.water:increase(amount) self.waterAmount = self.waterAmount + amount end
+    function f.water:increase(amount)
+        self.waterAmount = self.waterAmount + amount
+        self:playSound()
+    end
     f.tes3.player.object = { inventory = { { object = { name = "Flask" }, variables = { f.water } } } }
     get("liquid.LiquidContainer").createFromInventory = function(_, data) return data end
     f.pile = create{ object = config.flour }
@@ -1035,8 +1044,10 @@ suite:test("Placed flour offers pickup or one world dough from the named carried
     action = f.button(f.pile, "Make Dough")
     action.callback()
     action.callback()
+    suite:expect(f.waterSounds).toBe(0)
     f.timer.tick()
     suite:expect(f.shapingPlays).toBe(1)
+    suite:expect(f.waterSounds).toBe(1)
     suite:expect(f.pile.sceneNode.original.appCulled).toBe(true)
     suite:expect(f.shapingPath).toBe(c.mixAnimationMesh)
     suite:expect(f.mixed == nil).toBe(true)
@@ -1051,6 +1062,7 @@ suite:test("Placed flour offers pickup or one world dough from the named carried
     suite:expect(f.mixed.cell == f.pile.cell and f.ownership.owner == f.owner).toBe(true)
     suite:expect(f.mixed.position.z == 42 and f.mixed.orientation.y == 0.3 and f.mixed.scale == 1).toBe(true)
     suite:expect(f.water.waterAmount).toBe(25)
+    suite:expect(f.waterSounds).toBe(1)
     suite:expect(f.items[c.dough]).toBe(0)
     suite:expect(#messages).toBe(1)
     suite:expect(messages[1]).toBe("You successfully create Bread Dough")
@@ -1207,11 +1219,13 @@ suite:test("Inventory release mixes while paused and returns the exact partly fi
     drop()
     f.timer.drain()
     suite:expect(f.shapingPlays == nil).toBe(true)
+    suite:expect(f.waterSounds).toBe(0)
     -- The cursor moved onto flour between indicator ticks. The jug lands off it.
     aim(receiver.parent)
     f.support = nil
     f.cursorHit = { reference = f.pile, object = { parent = receiver } }
     drop()
+    suite:expect(f.waterSounds).toBe(1)
     f.cursorHit = nil
     f.timer.tick()
     suite:expect(f.cursor.itemData == f.droppedWater and f.bottle.deleted).toBe(true)
@@ -1223,6 +1237,7 @@ suite:test("Inventory release mixes while paused and returns the exact partly fi
     suite:expect(f.cursor.item == f.bottle.object and f.cursor.itemData == f.droppedWater).toBe(true)
     suite:expect(f.droppedWater.waterAmount).toBe(95)
     suite:expect(f.water.waterAmount).toBe(50)
+    suite:expect(f.waterSounds).toBe(1)
 end)
 
 suite:test("A reserved jug redropped during the morph stays with the first dough batch", function()
@@ -1429,8 +1444,19 @@ suite:test("Mixing rechecks the same water and flour and rolls back failed swaps
         f.timer.drain()
         suite:expect(not f.pile.deleted and (not f.mixed or f.last.deleted)).toBe(true)
         suite:expect(f.water.waterAmount).toBe(50)
+        suite:expect(f.waterSounds).toBe(1)
         suite:expect(messages).toBe(0)
     end
+end)
+
+suite:test("A refused dough animation stays silent and preserves the ingredients", function()
+    local f = bakery()
+    f.tes3.loadMesh = function() return nil end
+    f.button(f.pile, "Make Dough").callback()
+    f.timer.drain()
+    suite:expect(f.waterSounds).toBe(0)
+    suite:expect(f.water.waterAmount).toBe(50)
+    suite:expect(not f.pile.deleted and not f.mixed).toBe(true)
 end)
 
 suite:test("Fresh dough stays stackable through rendering, tooltips, cold contact and pickup", function()

@@ -524,6 +524,8 @@ function Baking.onLoaded()
 end
 
 local function mix(flour, water)
+    -- The pour sound already played when the morph started.
+    water:setPlaySound(false)
     local before, dough = water.waterAmount
     local ok, err = pcall(function()
         dough = tes3.createReference{
@@ -636,7 +638,11 @@ local function prepare(handle, getWater, cursorHit)
             preserveControls = cursorHit,
             onFinish = finishMix,
         }
-        if not started then finishMix(false) end
+        if started then
+            water:playSound()
+        else
+            finishMix(false)
+        end
     end
     if cursorHit then
         startMix()
