@@ -347,7 +347,7 @@ function PotteryWheel:openMoldingMenu()
         table.insert(recipes, recipe)
     end
     ShapingMenu:new{
-        title = "Pottery Wheel",
+        title = "Pottery wheel",
         wheel = self,
         clayId = RawClay.rawClayId,
         recipes = recipes,

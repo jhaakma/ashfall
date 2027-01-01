@@ -33,11 +33,12 @@ local Temper = require("mer.ashfall.clay.Temper")
 local MortarAndPestle = require("mer.ashfall.clay.MortarAndPestle")
 logger.logLevel = "TRACE"
 
+local wheelRequired = "Requires pottery wheel"
+
 local PreviewPane = require("CraftingFramework.components.PreviewPane")
 ---List of UI elements in the menu
 ---@class Ashfall.Clay.ShapingMenu.elements
 ---@field menu tes3uiElement
----@field shapeList tes3uiElement
 ---@field shapeButtons table<string, tes3uiElement>
 ---@field preview tes3uiElement
 ---@field requirementsStats tes3uiElement
@@ -66,20 +67,29 @@ local PreviewPane = require("CraftingFramework.components.PreviewPane")
 function ShapingMenu:new(e)
     logger:debug("ShapingMenu:new() called")
 
-    local recipeDict = {}
-    local methods = {}
+    local preferredMethod = e.wheel and "wheel" or "hand"
+    local recipesByShape = {}
     for _, recipe in ipairs(e.recipes) do
-        recipeDict[recipe.id] = recipe
-        methods[recipe.craftingMethod] = true
+        local shape = recipe.shape or recipe.id
+        local current = recipesByShape[shape]
+        if not current or (current.craftingMethod ~= preferredMethod and recipe.craftingMethod == preferredMethod) then
+            recipesByShape[shape] = recipe
+        end
     end
 
-    table.sort(e.recipes, function(a, b)
+    local recipes, recipeDict = {}, {}
+    for _, recipe in pairs(recipesByShape) do
+        table.insert(recipes, recipe)
+        recipeDict[recipe.id] = recipe
+    end
+    table.sort(recipes, function(a, b)
+        if a.name == b.name then return a.id < b.id end
         return a.name < b.name
     end)
 
     local obj = {
         title = e.title,
-        recipes = e.recipes,
+        recipes = recipes,
         recipeDict = recipeDict,
         okayCallback = e.okayCallback,
         results = {},
@@ -90,7 +100,6 @@ function ShapingMenu:new(e)
         setGroundPreview = e.setGroundPreview,
         hasTemper = e.hasTemper,
         wheel = e.wheel,
-        shapeMethod = e.wheel and methods.hand and methods.wheel and "wheel" or nil,
         wheelHandle = e.wheel and tes3.makeSafeObjectHandle(e.wheel.reference),
     }
     setmetatable(obj, self)
@@ -100,16 +109,22 @@ function ShapingMenu:new(e)
 end
 
 
-function ShapingMenu:show()
+function ShapingMenu:requiresWheel(recipe)
+    return not self.wheel and recipe.craftingMethod == "wheel"
+end
 
+function ShapingMenu:show()
     for _, recipe in ipairs(self.recipes) do
-        if not self.shapeMethod or recipe.craftingMethod == self.shapeMethod then
+        if not self:requiresWheel(recipe) then
             self.results.selectedShapeId = self.results.selectedShapeId or recipe.id
             if self.clayAmount and recipe.clayAmount <= self.clayAmount then
                 self.results.selectedShapeId = recipe.id
                 break
             end
         end
+    end
+    if not self.results.selectedShapeId and self.recipes[1] then
+        self.results.selectedShapeId = self.recipes[1].id
     end
     local menu = self:createMenu()
 
@@ -154,38 +169,6 @@ function ShapingMenu:show()
     self:createCancelButton(buttonContainer)
 
     self:update()
-end
-
-function ShapingMenu:createShapeTabs(column)
-    local row = self:createRow(column)
-    local tabs = {}
-    for _, method in ipairs({ "hand", "wheel" }) do
-        local tab = row:createTextSelect{
-            id = "Ashfall:PotteryShapeTab_" .. method,
-            text = method == "hand" and "Hand" or "Wheel",
-        }
-        tab.borderRight = 12
-        tab.widget.state = method == self.shapeMethod and tes3.uiState.active or tes3.uiState.normal
-        tab:register("mouseClick", function()
-            if method == self.shapeMethod then return end
-            tabs[self.shapeMethod].widget.state = tes3.uiState.normal
-            tab.widget.state = tes3.uiState.active
-            self.shapeMethod = method
-            self.results.selectedShapeId = nil
-            for _, recipe in ipairs(self.recipes) do
-                local visible = recipe.craftingMethod == method
-                self.elements.shapeButtons[recipe.id].visible = visible
-                if visible then
-                    self.results.selectedShapeId = self.results.selectedShapeId or recipe.id
-                end
-            end
-            local scroll = self.elements.shapeList.widget
-            scroll.positionY = 0
-            self:update()
-            scroll:contentsChanged()
-        end)
-        tabs[method] = tab
-    end
 end
 
 function ShapingMenu:createWheelControls(column)
@@ -378,7 +361,6 @@ function ShapingMenu:createShapeList(column)
     shapeListBlock.paddingRight = 8
 
     self:createTitle(shapeListBlock, "Shapes")
-    if self.shapeMethod then self:createShapeTabs(shapeListBlock) end
 
     local shapeList = shapeListBlock:createVerticalScrollPane{ id = "Ashfall:PotteryShapeList" }
     shapeList.widthProportional = 1.0
@@ -393,11 +375,14 @@ function ShapingMenu:createShapeList(column)
              text = recipe.name
         }
         shapeButtons[recipe.id] = shapeButton
-        shapeButton.visible = not self.shapeMethod or recipe.craftingMethod == self.shapeMethod
+        if self:requiresWheel(recipe) then
+            shapeButton:register("help", function()
+                common.helper.createTooltip{ header = wheelRequired }
+            end)
+        end
 
         -- All shapes can be previewed. Only confirmation spends clay.
         shapeButton:register("mouseClick", function()
-            if not shapeButton.visible then return end
             logger:debug("Selected shape: %s", recipe.id)
             self.results.selectedShapeId = recipe.id
             self:update()
@@ -405,7 +390,6 @@ function ShapingMenu:createShapeList(column)
     end
 
 
-    self.elements.shapeList = shapeList
     self.elements.shapeButtons = shapeButtons
     return shapeList
 end
@@ -487,6 +471,7 @@ function ShapingMenu:updateClaySelection()
         self.clayAmount, self.hasTemper = self.getClaySupply()
     end
     local recipe = self:getRecipe(self.results.selectedShapeId)
+    if recipe and self:requiresWheel(recipe) then recipe = nil end
     if self.elements.addTemper then
         self:updateTemperSelection(recipe, not self.hasTemper and recipe ~= nil and recipe.clayAmount <= self.clayAmount)
     end
@@ -517,7 +502,7 @@ function ShapingMenu:updateShapeButtons(lots, selectedRequirementsMet)
             canShape = wheelReady and recipe:canCraft()
                 and (lots.rawCount >= recipe.clayAmount or lots.temperedCount >= recipe.clayAmount)
         else
-            canShape = self.clayAmount >= recipe.clayAmount and recipe:canCraft()
+            canShape = not self:requiresWheel(recipe) and self.clayAmount >= recipe.clayAmount and recipe:canCraft()
         end
         -- The disabled text color leaves the row selectable for its preview and requirements.
         self.elements.shapeButtons[recipe.id].widget.state = canShape and tes3.uiState.normal or tes3.uiState.disabled
@@ -589,6 +574,7 @@ function ShapingMenu:checkRequirements(lots)
         return false
     end
 
+    if self:requiresWheel(recipe) then return false end
     if self.applyTemper and (Temper.getPlayerTemperCount() < recipe.clayAmount
         or not MortarAndPestle.playerHasMortarAndPestle()) then return false end
     if self.previewMissing and (recipe.craftingMethod == "wheel" or recipe.animationMesh) then return false end
@@ -630,6 +616,12 @@ function ShapingMenu:updateRequirementsStats()
             local shapeLabel = stats:createLabel{ text = "Requirements:" }
             shapeLabel.color = tes3ui.getPalette(tes3.palette.headerColor)
 
+            local needsWheel = self:requiresWheel(recipe)
+            if needsWheel then
+                local wheelLabel = stats:createLabel{ text = wheelRequired }
+                wheelLabel.color = tes3ui.getPalette(tes3.palette.disabledColor)
+            end
+
             local clayName = self.hasTemper and "Tempered Clay" or "Raw Clay"
             local clayText = string.format("%s x%s", clayName, recipe.clayAmount)
             if self.getClaySupply then
@@ -647,7 +639,7 @@ function ShapingMenu:updateRequirementsStats()
                 clayLabel.color = tes3ui.getPalette(tes3.palette.disabledColor)
             end
 
-            if self.elements.addTemper and (self.applyTemper or not self.canAddTemper and not self.hasTemper) then
+            if not needsWheel and self.elements.addTemper and (self.applyTemper or not self.canAddTemper and not self.hasTemper) then
                 local shardLabel = stats:createLabel{
                     text = string.format("Broken Pottery x%d (%d available)", recipe.clayAmount, self.temperCount),
                 }

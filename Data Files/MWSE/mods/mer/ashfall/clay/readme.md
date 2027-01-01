@@ -9,22 +9,24 @@
 ## Harvest and shape
 
 - Look for clay deposits along shorelines. Activate a deposit and choose **Harvest Clay**.
-- To shape by hand, place a lump of clay, activate it, and choose **Work Clay**. Hand shaping uses one lump from the placed stack.
-- Build a pottery wheel from the Structures category in Bushcrafting. Activate the wheel and choose **Shape**. Select a wheel recipe to see its starting shape on the wheel. The animation stays paused until you confirm. Hand-shaped recipes show a lump of clay sized to the recipe.
+- To shape by hand, place a lump of clay, activate it, and choose **Work Clay**. Shaping uses the placed clay first, then matching clay from your inventory. Wheel-only shapes are greyed out.
+- In Bushcrafting, build a **Pottery wheel** from the Structures category. Activate the wheel and choose **Shape**. Both menus list each shape once. The wheel uses the wheel-shaped recipe when there is one and can also make hand-only shapes such as the Oil Lamp. The preview stays paused until you confirm.
 - Shaping at a wheel, adding temper, applying decorations, and milling wickwheat can draw ingredients from carried inventory and eligible nearby Crafting Framework storage. To mix dough, activate a single placed flour portion. **Make Dough** can draw clean water from one vessel held in nearby storage.
 - **Add Temper** is selected by default when you have enough raw clay, one piece of Broken Pottery per lump, and a mortar and pestle. Choose **Use Raw Clay** to shape without temper. Already-tempered clay carries its temper into the new piece. Previewing and cancelling preserve your materials.
 - Activate shattered pottery to collect Broken Pottery for tempering. Temper lowers the chance of cracking or breaking during firing.
 
 ### Recipes
 
-| Pottery skill | Shape by hand or at the wheel | Throw at the wheel |
+| Pottery skill | Shape by hand | Throw at the wheel |
 | ---: | --- | --- |
-| 10 | Bowl, Brick Mould (1 lump each) | Cup (1 lump) |
-| 15 | Plant Pot (1 lump) | Goblet, Plate, Flask (1 lump each) |
-| 20 | | Water Jug, Cooking Pot (2 lumps each) |
-| 25 | Oil Lamp (1 lump) | |
-| 30 | | Teapot (2 lumps) |
-| 35 | | Amphora (3 lumps) |
+| 10 | Bowl, Brick Mould, Cup (1 lump each) | |
+| 15 | Plant Pot, Plate (1 lump each) | |
+| 20 | Flask, Goblet (1 lump each), Cooking Pot (2 lumps) | |
+| 25 | Oil Lamp (1 lump) | Bowl, Cup, Plant Pot (1 lump each) |
+| 30 | | Flask, Goblet, Plate (1 lump each) |
+| 35 | | Cooking Pot, Water Jug (2 lumps each) |
+| 45 | | Teapot (2 lumps) |
+| 50 | | Amphora (3 lumps) |
 
 ## Make bricks and build a kiln
 

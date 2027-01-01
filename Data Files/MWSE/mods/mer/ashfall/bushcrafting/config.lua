@@ -930,7 +930,7 @@ local bushCraftingRecipes = {
         {
             id = "bushcraft:ashfall_spin_wheel_01",
             craftableId = "ashfall_spin_wheel_01",
-            description = "A spinning wheel for molding clay.",
+            description = "Pottery wheel for shaping clay.",
             materials = {
                 { material = "wood", count = 8 },
                 { material = "rope", count = 4 },

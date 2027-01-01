@@ -110,6 +110,7 @@ clayConfig.potteryRecipes = {
     --cup
     {
         name = "Cup",
+        shape = "ashfall:cup",
         id = "ashfall_raw_cup_01",
         brokenId = "ashfall_cup_break_01",
         firedItemId = "ashfall_clay_cup_01",
@@ -121,6 +122,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Bowl",
+        shape = "ashfall:bowl",
         id = "ashfall_raw_bowl_wheel",
         brokenId = "ashfall_bowl_break_wheel",
         firedItemId = "ashfall_clay_bowl_wheel",
@@ -133,6 +135,7 @@ clayConfig.potteryRecipes = {
     --goblet
     {
         name = "Goblet",
+        shape = "ashfall:goblet",
         id = "ashfall_raw_gob_01",
         brokenId = "ashfall_gob_break_01",
         firedItemId = "ashfall_clay_gob_01",
@@ -144,6 +147,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Plate",
+        shape = "ashfall:plate",
         iconOrientation = { x = -40 },
         id = "ashfall_raw_plate_01",
         firedItemId = "ashfall_clay_plate_01",
@@ -156,6 +160,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Flask",
+        shape = "ashfall:flask",
         id = "ashfall_raw_flask_01",
         firedItemId = "ashfall_clay_flask_01",
         brokenId = "ashfall_flask_break_01",
@@ -164,6 +169,20 @@ clayConfig.potteryRecipes = {
         craftingMethod = "wheel",
         difficulty = 30,
         canDecorate = true,
+    },
+    {
+        name = "Plant Pot",
+        shape = "ashfall:plant-pot",
+        id = "ashfall_planter_raw_01",
+        firedItemId = "ashfall_planter_clay_01",
+        brokenId = "ashfall_planter_break_01",
+        maxSteepness = math.rad(planterConfig.maxSteepnessDegrees),
+        clayAmount = 1,
+        animationMesh = "ashfall\\clay\\plantpot_wheel_a.nif",
+        craftingMethod = "wheel",
+        difficulty = 25,
+        canDecorate = true,
+        description = "Fire this pot, then plant a seed and water it to grow crops.",
     },
 
     --Large
@@ -181,6 +200,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Cooking Pot",
+        shape = "ashfall:cooking-pot",
         largeCracks = true,
         id = "ashfall_pot1_raw",
         firedItemId = "ashfall_pot1",
@@ -225,6 +245,7 @@ clayConfig.potteryRecipes = {
     --Hand shaped
     {
         name = "Bowl",
+        shape = "ashfall:bowl",
         id = "ashfall_raw_bowl_01",
         firedItemId = "ashfall_clay_bowl_01",
         brokenId = "ashfall_bowl_break_01",
@@ -236,6 +257,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Cup",
+        shape = "ashfall:cup",
         id = "ashfall_raw_cup_hand",
         firedItemId = "ashfall_clay_cup_hand",
         brokenId = "ashfall_cup_break_hand",
@@ -247,16 +269,41 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Plant Pot",
-        id = "ashfall_planter_raw_01",
-        firedItemId = "ashfall_planter_clay_01",
-        brokenId = "ashfall_planter_break_01",
+        shape = "ashfall:plant-pot",
+        id = "ashfall_planter_raw_hand",
+        firedItemId = "ashfall_planter_clay_hand",
+        brokenId = "ashfall_planter_break_hand",
         maxSteepness = math.rad(planterConfig.maxSteepnessDegrees),
         clayAmount = 1,
-        animationMesh = "ashfall\\clay\\plantpot_a.nif",
+        animationMesh = "ashfall\\clay\\plantpot_h_a.nif",
         craftingMethod = "hand",
         difficulty = 15,
         canDecorate = true,
         description = "Fire this pot, then plant a seed and water it to grow crops.",
+    },
+    {
+        name = "Flask",
+        shape = "ashfall:flask",
+        id = "ashfall_raw_flask_hand",
+        firedItemId = "ashfall_clay_flask_hand",
+        brokenId = "ashfall_flask_break_hand",
+        clayAmount = 1,
+        animationMesh = "ashfall\\clay\\flask_hand_a.nif",
+        craftingMethod = "hand",
+        difficulty = 20,
+        canDecorate = true,
+    },
+    {
+        name = "Goblet",
+        shape = "ashfall:goblet",
+        id = "ashfall_raw_gob_hand",
+        firedItemId = "ashfall_clay_gob_hand",
+        brokenId = "ashfall_gob_break_hand",
+        clayAmount = 1,
+        animationMesh = "ashfall\\clay\\gob_hand_a.nif",
+        craftingMethod = "hand",
+        difficulty = 20,
+        canDecorate = true,
     },
     {
         name = "Oil Lamp",
@@ -286,6 +333,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Plate",
+        shape = "ashfall:plate",
         iconOrientation = { x = -40 },
         id = "ashfall_raw_plate_hand",
         firedItemId = "ashfall_clay_plate_hand",
@@ -298,6 +346,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Cooking Pot",
+        shape = "ashfall:cooking-pot",
         largeCracks = true,
         id = "ashfall_pot_hand_raw",
         firedItemId = "ashfall_pot_hand",

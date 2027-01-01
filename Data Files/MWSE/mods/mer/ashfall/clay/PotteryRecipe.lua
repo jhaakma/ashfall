@@ -21,6 +21,7 @@ local defaultPotteryRecipeValues = {
 ---@class Ashfall.PotteryRecipe.data
 ---@field name string The name displayed when choosing a pottery item to craft
 ---@field id string The item ID of the pottery item before firing
+---@field shape? string Shared selector key for hand and wheel variants of the same shape
 ---@field rawBrokenId? string Optional break activator for raw pottery with a distinct shatter mesh
 ---@field brokenId? string The ID of the activator used when the pottery breaks
 ---@field firedItemId? string The item ID of the pottery item after firing

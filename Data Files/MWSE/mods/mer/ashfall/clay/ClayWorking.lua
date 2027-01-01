@@ -161,17 +161,21 @@ function ClayWorking.openCraftMenu(reference)
         return true
     end
 
+    local recipes = PotteryRecipe.getAllRecipesByMethod("hand")
+    for _, recipe in ipairs(PotteryRecipe.getAllRecipesByMethod("wheel")) do
+        table.insert(recipes, recipe)
+    end
     ShapingMenu:new{
         title = "Clay Working",
         clayId = RawClay.rawClayId,
-        recipes = PotteryRecipe.getAllRecipesByMethod("hand"),
+        recipes = recipes,
         clayAmount = clayAmount,
         getClaySupply = getClaySupply,
         setGroundPreview = setGroundPreview,
         okayCallback = function(results)
             local recipe = PotteryRecipe.getRecipeByRawItemId(results.selectedShapeId)
             local available, selectedTemper = getClaySupply(true)
-            if not recipe or recipe.clayAmount > available or not recipe:canCraft()
+            if not recipe or recipe.craftingMethod ~= "hand" or recipe.clayAmount > available or not recipe:canCraft()
                 or (results.tempered ~= nil and results.tempered ~= selectedTemper) then
                 clearPreview()
                 return

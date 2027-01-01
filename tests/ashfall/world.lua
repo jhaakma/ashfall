@@ -286,10 +286,9 @@ suite:test("Wheel selects available temper automatically and disallows mixed two
 end)
 
 local function shapingControls(f)
-    f.tes3.uiState = { normal = 0, disabled = 1, active = 2 }
+    f.tes3.uiState = { normal = 0, disabled = 1 }
     local buttons = {}
     local block = {
-        widget = { contentsChanged = noop },
         createBlock = function(self) return self end,
         createThinBorder = function(self) return self end,
         updateLayout = noop, destroy = noop,
@@ -320,7 +319,7 @@ local function selectionFixture(extraHandRecipe, useRegisteredCups)
     f.tes3.palette = { headerColor = "header", disabledColor = "disabled" }
     f.tes3ui = { findMenu = function() return block end, createMenu = function() return block end,
         enterMenuMode = noop, leaveMenuMode = noop, getPalette = function(color) return color end }
-    local first = { id = "cup", name = "Cup", clayAmount = 1, craftingMethod = "wheel",
+    local first = { id = "cup", name = "Cup", shape = "cup", clayAmount = 1, craftingMethod = "wheel",
         animationMesh = "cup.nif", canCraft = function() return true end, difficulty = 1 }
     local second = { id = "tea", name = "Teapot", clayAmount = 2, craftingMethod = "wheel",
         animationMesh = "tea.nif", canCraft = function() return f.common.skills.pottery.current >= 25 end, difficulty = 25 }
@@ -385,10 +384,9 @@ local function selectionFixture(extraHandRecipe, useRegisteredCups)
     return f, wheel, buttons
 end
 
-suite:test("The configured wheel Cup opens at Pottery 25 and the hand Cup stays available at 24", function()
+suite:test("The configured wheel Cup opens at Pottery 25 and stays the sole Cup at 24", function()
     local f, _, buttons = selectionFixture(nil, true)
     local wheelCup = buttons["Ashfall:PotteryShapeButton_ashfall_raw_cup_01"]
-    local handCup = buttons["Ashfall:PotteryShapeButton_ashfall_raw_cup_hand"]
     local confirm = buttons["Ashfall:ShapingMenuConfirmButton"]
 
     wheelCup.mouseClick()
@@ -398,17 +396,17 @@ suite:test("The configured wheel Cup opens at Pottery 25 and the hand Cup stays 
     f.timer.drain()
     assert(f.shaped == 0 and f.lots.rawCount == 2 and f.shards == 2)
 
-    buttons["Ashfall:PotteryShapeTab_hand"].mouseClick()
-    handCup.mouseClick()
-    assert(not confirm.disabled and f.labels["Pottery Skill: 24/10"].color == nil)
+    assert(not buttons["Ashfall:PotteryShapeButton_ashfall_raw_cup_hand"])
 
     f.common.skills.pottery.current = 25
-    buttons["Ashfall:PotteryShapeTab_wheel"].mouseClick()
     wheelCup.mouseClick()
     assert(not confirm.disabled and f.labels["Pottery Skill: 25/25"].color == nil)
+    assert(f.node.path:lower() == "ashfall\\pot\\cup1_anim.nif")
     confirm.mouseClick()
     f.timer.drain()
     suite:expect(f.shaped).toBe(1)
+    suite:expect(f.pottery.objectId).toBe("ashfall_raw_cup_01")
+    suite:expect(f.lots.rawCount).toBe(1)
     suite:expect(f.xp).toBe(27)
 end)
 
@@ -422,7 +420,6 @@ suite:test("Selecting built-in hand morphs freezes the first pose and reuses the
     mobile.controlsDisabled, mobile.jumpingDisabled, mobile.attackDisabled, mobile.magicDisabled = false, false, false, false
     local clock = { value = 1 }
     f.tes3.findGlobal = function() return clock end
-    buttons["Ashfall:PotteryShapeTab_hand"].mouseClick()
     buttons["Ashfall:PotteryShapeButton_hand_clay"].mouseClick()
     local frozen = f.node
     assert(frozen.path == recipe.animationMesh and frozen.morph.frequency == 0)
@@ -531,10 +528,8 @@ suite:test("Changing wheel selections, missing materials and cancelling leave no
     selectTea()
     local tea = f.node
     assert(tea.path == "tea.nif" and buttons["Ashfall:ShapingMenuConfirmButton"].disabled)
-    buttons["Ashfall:PotteryShapeTab_hand"].mouseClick()
     buttons["Ashfall:PotteryShapeButton_lamp"].mouseClick()
     assert(f.node.path == "ashfall\\clay\\clay_base.nif" and not f.node.vis.active)
-    buttons["Ashfall:PotteryShapeTab_wheel"].mouseClick()
     selectTea()
     assert(f.node ~= tea and f.node.path == "tea.nif")
     buttons["Ashfall:ShapingMenuCancelButton"].mouseClick()
@@ -545,7 +540,6 @@ suite:test("Hand recipes on the wheel preview the required clay size without spe
     local f, wheel, buttons = selectionFixture{
         id = "large", name = "Large mould", clayAmount = 2, craftingMethod = "hand", canCraft = function() return true end,
     }
-    buttons["Ashfall:PotteryShapeTab_hand"].mouseClick()
     buttons["Ashfall:PotteryShapeButton_large"].mouseClick()
     assert(f.node.path == "ashfall\\clay\\clay_base_2.nif" and f.node.damp and f.node.temper)
     buttons["Ashfall:WheelAddTemper"].mouseClick()
@@ -558,7 +552,6 @@ end)
 
 suite:test("Hand shaping keeps the wheel lump through fade-out until the pottery swap", function()
     local f, wheel, buttons = selectionFixture()
-    buttons["Ashfall:PotteryShapeTab_hand"].mouseClick()
     buttons["Ashfall:PotteryShapeButton_lamp"].mouseClick()
     local lump, fades = f.node, 0
     assert(buttons["Ashfall:ShapingMenuConfirmButton"].text == "Temper and Shape by Hand")
@@ -579,7 +572,6 @@ end)
 suite:test("Failed and interrupted hand shaping clear the wheel lump", function()
     for _, failure in ipairs({ "busy", "debit", "invalidated", "fade" }) do
         local f, wheel, buttons = selectionFixture()
-        buttons["Ashfall:PotteryShapeTab_hand"].mouseClick()
         buttons["Ashfall:PotteryShapeButton_lamp"].mouseClick()
         buttons["Ashfall:ShapingMenuConfirmButton"].mouseClick()
         if failure == "busy" then wheel:setAnimatingState(true) end
@@ -596,29 +588,23 @@ suite:test("Failed and interrupted hand shaping clear the wheel lump", function(
     end
 end)
 
-suite:test("The wheel defaults to Wheel and switches between plain same-name recipes without spending clay", function()
+suite:test("The wheel lists one Cup and previews hand-only and wheel-only shapes directly", function()
     local f, _, buttons = selectionFixture{
-        id = "cup_hand", name = "Cup", clayAmount = 1, craftingMethod = "hand", canCraft = function() return true end,
+        id = "cup_hand", name = "Cup", shape = "cup", clayAmount = 1, craftingMethod = "hand",
+        canCraft = function() return true end,
     }
-    local wheelTab = buttons["Ashfall:PotteryShapeTab_wheel"]
-    local handTab = buttons["Ashfall:PotteryShapeTab_hand"]
     local wheelCup = buttons["Ashfall:PotteryShapeButton_cup"]
-    local handCup = buttons["Ashfall:PotteryShapeButton_cup_hand"]
     local confirm = buttons["Ashfall:ShapingMenuConfirmButton"]
-    assert(wheelTab.widget.state == f.tes3.uiState.active and handTab.widget.state == f.tes3.uiState.normal)
-    assert(wheelCup.visible and not handCup.visible and wheelCup.text == "Cup" and handCup.text == "Cup")
-    local wheelPreview = f.node
+    assert(wheelCup.text == "Cup" and not buttons["Ashfall:PotteryShapeButton_cup_hand"])
+    assert(not buttons["Ashfall:PotteryShapeTab_hand"] and not buttons["Ashfall:PotteryShapeTab_wheel"])
+    assert(f.node.path == "cup.nif" and confirm.text == "Temper and Shape")
 
-    handTab.mouseClick()
-    assert(handCup.visible and not wheelCup.visible and handTab.widget.state == f.tes3.uiState.active)
+    buttons["Ashfall:PotteryShapeButton_lamp"].mouseClick()
     assert(f.node.path == "ashfall\\clay\\clay_base.nif" and confirm.text == "Temper and Shape by Hand")
-    wheelCup.mouseClick()
-    assert(f.node.path == "ashfall\\clay\\clay_base.nif")
 
-    wheelTab.mouseClick()
-    assert(wheelCup.visible and not handCup.visible and f.node ~= wheelPreview and f.node.path == "cup.nif")
-    assert(confirm.text == "Temper and Shape" and f.lots.rawCount == 2 and f.shards == 2)
-    assert(f.shaped == 0 and f.spins == 0)
+    buttons["Ashfall:PotteryShapeButton_tea"].mouseClick()
+    assert(f.node.path == "tea.nif" and confirm.text == "Temper and Shape")
+    assert(f.lots.rawCount == 2 and f.shards == 2 and f.shaped == 0 and f.spins == 0)
 end)
 
 suite:test("A bad wheel mesh or failed debit never leaves clay attached", function()
@@ -637,11 +623,15 @@ suite:test("A bad wheel mesh or failed debit never leaves clay attached", functi
 end)
 
 
-local function openWorkClay(shards, hasMortar)
+local function openWorkClay(shards, hasMortar, includeCup)
     local f = wheelFixture()
     f.shards, f.hasMortar = shards, hasMortar
     local block, buttons = shapingControls(f)
-    f.tes3ui = { findMenu = function() return block end, leaveMenuMode = noop }
+    f.tes3ui = { findMenu = function() return block end, leaveMenuMode = noop,
+        getPalette = function(color) return color end }
+    f.tes3.getObject = function(id) return { id = id } end
+    f.tes3.palette = { headerColor = "header", disabledColor = "disabled" }
+    f.common.skills.pottery.current = 100
     local menu = f.require("mer.ashfall.clay.ShapingMenu")
     menu.createMenu = function(self)
         self.elements.menu = block
@@ -649,8 +639,36 @@ local function openWorkClay(shards, hasMortar)
     end
     menu.createTitle, menu.createCancelButton = noop, noop
     block.createVerticalScrollPane, block.createTextSelect = block.createBlock, block.createButton
-    menu.createRequirementsStats, menu.updateRequirementsStats = noop, noop
-    menu.createPreview, menu.updatePreview = noop, noop
+    block.destroyChildren = function() f.labels = {} end
+    block.createLabel = function(_, label)
+        f.labels[label.text] = label
+        return label
+    end
+    menu.createPreview = function(self)
+        self.previewPane = {
+            updatePreview = function(_, preview) f.previewedItem = preview and preview.item.id end,
+            getNifElement = noop,
+            destroy = noop,
+        }
+    end
+    f.common.helper.createTooltip = function(e) f.tooltip = e.header end
+    local expected = handRecipe
+    if includeCup then
+        local handCup = { id = "cup_hand", name = "Cup", shape = "cup", clayAmount = 1, craftingMethod = "hand", difficulty = 10,
+            canCraft = function() return true end }
+        local wheelCup = { id = "cup_wheel", name = "Cup", shape = "cup", clayAmount = 1, craftingMethod = "wheel", difficulty = 25,
+            canCraft = function() return true end }
+        local recipes = f.require("mer.ashfall.clay.PotteryRecipe")
+        recipes.getAllRecipesByMethod = function(method)
+            if method == "wheel" then return { wheelCup, wheelRecipe } end
+            return { handRecipe, handCup }
+        end
+        recipes.getRecipeByRawItemId = function(id)
+            return ({ [handCup.id] = handCup, [wheelCup.id] = wheelCup,
+                [wheelRecipe.id] = wheelRecipe, [handRecipe.id] = handRecipe })[id]
+        end
+        expected = handCup
+    end
     f.require("mer.ashfall.clay.Temper").isTempered = function() return false end
     f.common.helper.getStackCount = function(clay) return clay.count end
     f.common.helper.reduceReferenceStack = function(clay, count) clay.count = clay.count - count end
@@ -661,10 +679,33 @@ local function openWorkClay(shards, hasMortar)
         buttons["Ashfall:ShapingMenuConfirmButton"].mouseClick()
         f.timer.drain()
         suite:expect(clay.count).toBe(0)
-        suite:expect(f.pottery.objectId).toBe(handRecipe.id)
+        suite:expect(f.pottery.objectId).toBe(expected.id)
     end
-    return f, buttons["Ashfall:HandAddTemper"], confirm, buttons["Ashfall:ShapingMenuConfirmButton"]
+    return f, buttons["Ashfall:HandAddTemper"], confirm, buttons["Ashfall:ShapingMenuConfirmButton"], buttons, clay
 end
+
+suite:test("Work Clay picks the hand Cup and previews wheel-only shapes without spending materials", function()
+    local f, temper, confirm, action, buttons, clay = openWorkClay(1, true, true)
+    local handCup = buttons["Ashfall:PotteryShapeButton_cup_hand"]
+    local wheelOnly = buttons["Ashfall:PotteryShapeButton_pot"]
+    assert(handCup.text == "Cup" and not buttons["Ashfall:PotteryShapeButton_cup_wheel"])
+    assert(f.previewedItem == "cup_hand" and not action.disabled)
+    assert(wheelOnly.widget.state == f.tes3.uiState.disabled)
+
+    wheelOnly.help()
+    assert(f.tooltip == "Requires pottery wheel")
+    wheelOnly.mouseClick()
+    assert(f.previewedItem == wheelRecipe.id and action.disabled and temper.disabled)
+    assert(f.labels["Requires pottery wheel"].color == "disabled")
+    action.mouseClick()
+    f.timer.drain()
+    assert(f.shaped == 0 and clay.count == 1 and f.lots.rawCount == 2 and f.shards == 1)
+
+    handCup.mouseClick()
+    assert(f.previewedItem == "cup_hand" and action.text == "Temper and Shape by Hand")
+    confirm()
+    assert(f.shaped == 1 and f.lots.rawCount == 2 and f.shards == 0)
+end)
 
 suite:test("Work Clay selects temper by default with a shard and mortar", function()
     local f, button, confirm, action = openWorkClay(1, true)
