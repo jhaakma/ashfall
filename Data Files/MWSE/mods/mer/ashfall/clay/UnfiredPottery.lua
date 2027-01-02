@@ -834,7 +834,8 @@ function UnfiredPottery:decorate(decorationId, painting)
         local root = self.reference.sceneNode
         local body = root:getObjectByName("POTTERY_BODY") or root
         local raw = decoration:getRawDecal()
-        painting.animate(body, PotteryDecals.paintUV(root), raw.texture, complete, raw.border)
+        painting.animate(body, PotteryDecals.paintUV(root), raw.texture, complete, raw.border,
+            function(node) return raw:matchesSurface(node) end)
     else
         tes3.playSound{ reference = self.reference, sound = "corpDRAG" }
         common.helper.fadeTimeOut(action.hoursPassed, action.fadeSeconds, nil, nil, complete)

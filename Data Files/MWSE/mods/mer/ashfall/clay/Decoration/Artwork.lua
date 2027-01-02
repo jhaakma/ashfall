@@ -71,7 +71,8 @@ function Artwork.parse(id)
         -- UV2 shares the plate well and underside. UV4 puts the underside
         -- on plain slip, outside the transparent foreground cutout.
         local wrapUV = layout == "dish" and (version == "6" or version == compactVersion) and not front.pigment and 4 or 2
-        return key, name, Artwork.wrap(layout, pattern, front, back, version), wrapUV
+        return key, name, Artwork.wrap(layout, pattern, front, back, version), wrapUV,
+            layout == "dish" and back.slip or nil
     end
     local color, motif, shape, token = id:match("^art_v3_(%a+)_(%a+)_(%a+)_(%x+)$")
     if color then

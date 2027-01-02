@@ -2558,6 +2558,57 @@ suite:test("Artwork defers payment, rejects a stale target and finishes only onc
     suite:expect(#f.xp).toBe(1)
 end)
 
+suite:test("Wheel plate artwork uses clay UVs for full-resolution underside slip", function()
+    local f = potteryFixture()
+    f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
+    f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
+    f.ni = { texturingPropertyClampMode = { clampSclampT = 0 } }
+    f.lfs = { attributes = function() return 512 end }
+    local decals = f.require("mer.ashfall.clay.Visuals.PotteryDecals")
+
+    local function shape(name)
+        local prop = { maps = {} }
+        function prop:clone() return self end
+        function prop:addDecalMap(texture)
+            local map = { texture = texture }
+            table.insert(self.maps, map)
+            return map
+        end
+        function prop:removeDecalMap(index) table.remove(self.maps, index) end
+        return { name = name, texturingProperty = prop, data = { textureSets = 4 } }
+    end
+
+    for _, case in ipairs{
+        { stage = "raw", color = "black", marker = "POTTERY_UNDERSIDE", slip = "slip_bl_r.dds" },
+        { stage = "fired", color = "white", marker = "POTTERY_UNDERSIDE_4", slip = "slip_w.dds" },
+        { stage = "fired", color = "clear", marker = "POTTERY_UNDERSIDE" },
+    } do
+        local top, underside = shape("PlateBody"), shape(case.marker)
+        local model = {
+            children = { top, underside },
+            getObjectByName = function(_, name) return name == "POTTERY_UV_PAINT_3" and true or nil end,
+            updateProperties = noop,
+        }
+        local foreground = case.color == "black" and "white" or "black"
+        local finish = case.stage .. "_art_v8_" .. foreground .. "_" .. case.color .. "_weave_dish_a123"
+        local decal = assert(decals.get(finish))
+        assert(decal:matchesSurface(top) and not decal:matchesSurface(underside))
+        decal:applyDecal(model)
+        local topMaps, bottomMaps = top.texturingProperty.maps, underside.texturingProperty.maps
+        suite:expect(#topMaps).toBe(2)
+        suite:expect(topMaps[1].texCoordSet).toBe(2)
+        suite:expect(topMaps[2].texCoordSet).toBe(3)
+        suite:expect(#bottomMaps).toBe(case.slip and 1 or 0)
+        if case.slip then
+            suite:expect(bottomMaps[1].texCoordSet).toBe(0)
+            assert(bottomMaps[1].texture.fileName:find(case.slip, 1, true))
+        end
+        decal:removeDecal(model)
+        suite:expect(#topMaps).toBe(0)
+        suite:expect(#bottomMaps).toBe(0)
+    end
+end)
+
 suite:test("Raw and fired artwork uses the plain plate underside for transparent foregrounds", function()
     local f = potteryFixture()
     f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil

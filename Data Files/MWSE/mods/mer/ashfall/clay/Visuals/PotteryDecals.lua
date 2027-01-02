@@ -9,6 +9,9 @@ local Artwork = require("mer.ashfall.clay.Decoration.Artwork")
 ---@field uvIndex number The UV index to use for the decal (default: 1)
 ---@field usesFootAccentLayout? boolean Use the foot accent layout when the pottery mesh supports it
 ---@field plainPlateBottom? boolean Use the alternate plate underside on the rim channel
+---@field barePlateUnderside? boolean Keep the artwork wrap off the exposed clay underside
+---@field onlyPlateUnderside? boolean Apply the full-resolution slip to the named underside shapes
+---@field underside? Ashfall.Clay.PotteryDecals Dedicated slip for a plate artwork wrap
 
 ---@class Ashfall.Clay.PotteryDecals : Ashfall.Clay.PotteryDecals.data
 ---@field texture niSourceTexture The loaded texture for the decal
@@ -43,7 +46,7 @@ function PotteryDecals.get(id)
     if registered then return registered end
     local stage, finish = id:match("^(%a+)_(.+)$")
     if stage ~= "raw" and stage ~= "fired" then return nil end
-    local key, _, wrap, wrapUV = Artwork.parse(finish)
+    local key, _, wrap, wrapUV, undersideSlip = Artwork.parse(finish)
     if not key then return nil end
     local path = "textures\\ashfallPaintings\\" .. key .. (stage == "raw" and "_r.dds" or "_f.dds")
     if not lfs.attributes("Data Files\\" .. path, "size") then return nil end
@@ -55,9 +58,17 @@ function PotteryDecals.get(id)
             local borderPath = wrap .. (stage == "raw" and "_r.dds" or "_f.dds")
             local loaded, border = pcall(PotteryDecals.new, PotteryDecals, {
                 id = id .. "_border", texturePath = borderPath, uvIndex = 2,
-                plainPlateBottom = wrapUV == 4,
+                plainPlateBottom = wrapUV == 4, barePlateUnderside = undersideSlip == nil,
             })
             if not loaded or not border.texture then return nil end
+            if undersideSlip then
+                local texturePath = "textures\\Ashfall\\clay\\" .. undersideSlip
+                    .. (stage == "raw" and "_r.dds" or ".dds")
+                local undersideLoaded, underside = pcall(PotteryDecals.new, PotteryDecals, {
+                    id = id .. "_underside", texturePath = texturePath, uvIndex = 0, onlyPlateUnderside = true,
+                })
+                if undersideLoaded and underside.texture then border.underside = underside end
+            end
             decal.border = border
         end
         paintings[id] = decal
@@ -109,6 +120,14 @@ local function swapPlateLayout(node)
     data:markAsChanged()
 end
 
+function PotteryDecals:matchesSurface(node)
+    local name = node.name
+    if name == "POTTERY_UNDERSIDE" or (name and name:match("^POTTERY_UNDERSIDE_%d+$")) then
+        return self.onlyPlateUnderside or not (self.underside or self.painting or self.barePlateUnderside)
+    end
+    return not self.onlyPlateUnderside
+end
+
 ---Apply this decal to pottery
 ---@param sceneNode niNode The scene node to apply the decal to
 function PotteryDecals:applyDecal(sceneNode)
@@ -121,6 +140,7 @@ function PotteryDecals:applyDecal(sceneNode)
     local paintUV = self.painting and PotteryDecals.paintUV(sceneNode)
     if self.painting and not paintUV then return end
     if self.border then self.border:applyDecal(sceneNode) end
+    local undersideApplied = self.underside and self.underside:applyDecal(sceneNode) or false
 
     -- A cooking pot also contains the hanger, liquid, steam and any attached ladle.
     sceneNode = sceneNode:getObjectByName("POTTERY_BODY") or sceneNode
@@ -130,7 +150,7 @@ function PotteryDecals:applyDecal(sceneNode)
         local texturingProperty = node.texturingProperty
         local alphaProperty = node.alphaProperty
         local noDecalsName = node.parent and node.parent.name == "NO_DECALS"
-        if texturingProperty and (not alphaProperty) and (not noDecalsName)
+        if texturingProperty and not alphaProperty and not noDecalsName and self:matchesSurface(node)
             and (not paintUV or (node.data and node.data.textureSets > paintUV)) then
             if not self:hasDecal(texturingProperty) then
                 node.texturingProperty = node.texturingProperty:clone()
@@ -157,7 +177,7 @@ function PotteryDecals:applyDecal(sceneNode)
         logger:debug("Decal applied, updating properties")
         sceneNode:updateProperties()
     end
-    return didUpdate
+    return didUpdate or undersideApplied
 end
 
 ---Remove this decal from pottery
@@ -165,11 +185,12 @@ end
 function PotteryDecals:removeDecal(sceneNode)
     if not sceneNode then return end
     if self.border then self.border:removeDecal(sceneNode) end
+    if self.underside then self.underside:removeDecal(sceneNode) end
     local didUpdate = false
     ---@param node niNode
     for node in table.traverse{sceneNode} do
         local texturingProperty = node.texturingProperty
-        if texturingProperty then
+        if texturingProperty and self:matchesSurface(node) then
             local hasDecal, mapIndex = self:hasDecal(texturingProperty)
             if hasDecal then
                 logger:trace("Found decal on node, removing")
