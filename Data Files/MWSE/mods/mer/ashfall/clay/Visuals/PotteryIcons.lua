@@ -50,6 +50,7 @@ function PotteryIcons.getTexture(item, itemData, reference)
     local key = table.concat({ item.mesh:lower(), orientation.x, orientation.y, orientation.z }, "|")
     for _, decal in ipairs(decals) do
         key = key .. "|" .. decal.id
+        if decal.border then key = key .. "|" .. decal.border.id end
     end
     if not icons[key] then
         -- World tooltips rebuild every frame. Back off briefly if the renderer

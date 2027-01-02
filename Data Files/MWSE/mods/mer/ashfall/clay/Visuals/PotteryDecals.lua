@@ -56,11 +56,18 @@ function PotteryDecals.get(id)
     if ok and decal.texture then
         if wrap then
             local borderPath = wrap .. (stage == "raw" and "_r.dds" or "_f.dds")
+            local size = lfs.attributes("Data Files\\" .. borderPath, "size")
+            local expectedSize = wrap:match("slip5%-dish%-") and 43856 or 699216
+            -- Earlier wraps used other sizes. Current BC3 wraps include the full mip chain.
+            if not size or size <= 128 or (wrap:match("slip5%-") and size ~= expectedSize) then
+                return decal
+            end
             local loaded, border = pcall(PotteryDecals.new, PotteryDecals, {
                 id = id .. "_border", texturePath = borderPath, uvIndex = 2,
                 plainPlateBottom = wrapUV == 4, barePlateUnderside = undersideSlip == nil,
             })
-            if not loaded or not border.texture then return nil end
+            -- Leave the incomplete finish uncached so it can pick up a repaired wrap.
+            if not loaded or not border.texture then return decal end
             if undersideSlip then
                 local texturePath = "textures\\Ashfall\\clay\\" .. undersideSlip
                     .. (stage == "raw" and "_r.dds" or ".dds")
@@ -139,7 +146,7 @@ function PotteryDecals:applyDecal(sceneNode)
     local useFootAccent = self.usesFootAccentLayout and sceneNode:getObjectByName("POTTERY_UV_FOOT_ACCENT")
     local paintUV = self.painting and PotteryDecals.paintUV(sceneNode)
     if self.painting and not paintUV then return end
-    if self.border then self.border:applyDecal(sceneNode) end
+    local borderApplied = self.border and self.border:applyDecal(sceneNode)
     local undersideApplied = self.underside and self.underside:applyDecal(sceneNode) or false
 
     -- A cooking pot also contains the hanger, liquid, steam and any attached ladle.
@@ -152,8 +159,13 @@ function PotteryDecals:applyDecal(sceneNode)
         local noDecalsName = node.parent and node.parent.name == "NO_DECALS"
         if texturingProperty and not alphaProperty and not noDecalsName and self:matchesSurface(node)
             and (not paintUV or (node.data and node.data.textureSets > paintUV)) then
-            if not self:hasDecal(texturingProperty) then
-                node.texturingProperty = node.texturingProperty:clone()
+            local hasDecal, paintIndex = self:hasDecal(texturingProperty)
+            local hasBorder, borderIndex
+            if borderApplied then hasBorder, borderIndex = self.border:hasDecal(texturingProperty) end
+            local reorder = hasDecal and hasBorder and paintIndex < borderIndex
+            if not hasDecal or reorder then
+                node.texturingProperty = texturingProperty:clone()
+                if reorder then node.texturingProperty:removeDecalMap(paintIndex) end
                 -- MWSE appends decals in the order applied.
                 local decal = node.texturingProperty:addDecalMap(self.texture)
                 if decal then

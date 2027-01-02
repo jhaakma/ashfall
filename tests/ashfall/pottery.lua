@@ -2563,7 +2563,9 @@ suite:test("Wheel plate artwork uses clay UVs for full-resolution underside slip
     f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
     f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
     f.ni = { texturingPropertyClampMode = { clampSclampT = 0 } }
-    f.lfs = { attributes = function() return 512 end }
+    f.lfs = { attributes = function(path)
+        return path:find("slip5-dish-", 1, true) and 43856 or 512
+    end }
     local decals = f.require("mer.ashfall.clay.Visuals.PotteryDecals")
 
     local function shape(name)
@@ -2614,9 +2616,15 @@ suite:test("Raw and fired artwork uses the plain plate underside for transparent
     f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
     f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
     f.ni = { texturingPropertyClampMode = { clampSclampT = 0 } }
-    f.lfs = { attributes = function() return 512 end }
+    local damagedWrap
+    f.lfs = { attributes = function(path)
+        if path == damagedWrap then return 0 end
+        if path:find("slip5-dish-", 1, true) then return 43856 end
+        if path:find("slip5-", 1, true) then return 699216 end
+        return 512
+    end }
     local decals = f.require("mer.ashfall.clay.Visuals.PotteryDecals")
-    for _, case in ipairs{
+    for caseIndex, case in ipairs{
         { "jug", "white", 4, 2 }, { "vessel", "white", 4, 2 },
         { "dish", "clear", 5, 2 }, { "dish", "clear", 4, 2 }, { "dish", "white", 5, 2 },
     } do
@@ -2624,7 +2632,11 @@ suite:test("Raw and fired artwork uses the plain plate underside for transparent
         local version = "8"
         local cache = "slip5-"
         for _, stage in ipairs{ "raw", "fired" } do
-            local decal = assert(decals.get(stage .. "_art_v" .. version .. "_" .. foreground .. "_black_maze_" .. layout .. "_a123"))
+            local id = stage .. "_art_v" .. version .. "_" .. foreground .. "_black_maze_" .. layout .. ("_a12%x"):format(caseIndex)
+            damagedWrap = "Data Files\\textures\\ashfallPaintings\\" .. cache .. layout .. "-maze-" .. foreground
+                .. "-black" .. (stage == "raw" and "_r.dds" or "_f.dds")
+            local fallback = assert(decals.get(id))
+            assert(not fallback.border)
             local props = { maps = {} }
             function props:clone() return self end
             function props:addDecalMap(texture)
@@ -2647,6 +2659,11 @@ suite:test("Raw and fired artwork uses the plain plate underside for transparent
                 getObjectByName = function(_, name) if name == "POTTERY_UV_PAINT_3" then return true end end,
                 updateProperties = noop,
             }
+            fallback:applyDecal(model)
+            suite:expect(#props.maps).toBe(1)
+            suite:expect(props.maps[1].texCoordSet).toBe(3)
+            damagedWrap = nil
+            local decal = assert(decals.get(id))
             decal:applyDecal(model)
             suite:expect(#props.maps).toBe(2)
             suite:expect(props.maps[1].texCoordSet).toBe(wrapUV)
