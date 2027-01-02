@@ -2458,7 +2458,7 @@ suite:test("Staged hand temper spends one shard for one lump and refunds a faile
     suite:expect(#f.xp).toBe(2)
 end)
 
-suite:test("Pottery artwork restores older finishes without loading the painter", function()
+suite:test("Pottery artwork restores cached finishes without loading the painter", function()
     local f = potteryFixture()
     local art = f.require("mer.ashfall.clay.Decoration.Artwork")
     suite:expect(#art.colors).toBe(3)
@@ -2467,38 +2467,11 @@ suite:test("Pottery artwork restores older finishes without loading the painter"
         assert(color.ingredient == materials[color.id])
         assert((color.pigment ~= nil) == (color.ingredient ~= nil))
     end
-    for _, finish in ipairs{ { id = "rings", name = "Etched Rings" },
-        { id = "flowers", name = "Etched Flowers" }, { id = "diamond", name = "Etched Diamonds" },
-        { id = "black", name = "Painted Black" }, { id = "white", name = "Painted White" } } do
-        for _, layout in ipairs{ "vessel", "dish" } do
-            local id = table.concat({ "art_v2", finish.id, layout, "a123" }, "_")
-            local key, name, wrap = art.parse(id)
-            suite:expect(key).toBe("a123")
-            suite:expect(name).toBe(finish.name)
-            suite:expect(f.decoration.getDecoration(id).name).toBe(name)
-            assert((wrap ~= nil) == (finish.id ~= "rings"))
-            if wrap then assert(wrap:find(layout .. "-" .. finish.id, 1, true)) end
-        end
-    end
-    local key, name, wrap = art.parse("art_v2_red_vessel_a123")
-    assert(key == "a123" and name == "Painted Red" and wrap:find("vessel-red", 1, true))
-    assert(not art.parse("art_v2_wash_vessel_a123"))
-    assert(not art.parse("art_v2_black_dish_../bad"))
-    for _, style in ipairs{ "etch", "wash" } do
-        for _, layout in ipairs{ "vessel", "dish" } do
-            for _, border in ipairs{ "plain", "rings", "flowers", "diamond", "bands" } do
-                local id = table.concat({ "art_v1", style, border, layout, "a123" }, "_")
-                local key, name, wrap = art.parse(id)
-                suite:expect(key).toBe("a123")
-                suite:expect(f.decoration.getDecoration(id).name).toBe(name)
-                suite:expect(not not wrap).toBe(border ~= "plain" and border ~= "rings")
-                if wrap then assert(wrap:find(layout .. "-" .. border, 1, true)) end
-            end
-        end
-    end
-    suite:expect(f.decoration.getDecoration("etch_v1_f00").name).toBe("Etching")
-    assert(not f.decoration.getDecoration("art_v1_wash_unknown_dish_a123"))
-    assert(not f.decoration.getDecoration("art_v1_wash_plain_dish_../bad"))
+    local finish = assert(f.decoration.getDecoration("art_v3_white_chevrons_dish_a123"))
+    suite:expect(finish.name).toBe("Painted White (Chevrons)")
+    assert(not art.parse("art_v2_red_vessel_a123"))
+    assert(not art.parse("art_v1_wash_flowers_dish_a123"))
+    assert(not art.parse("etch_v1_f00"))
 end)
 
 suite:test("Each painted pattern retains its two colors, name and shape", function()
@@ -2520,7 +2493,10 @@ suite:test("Each painted pattern retains its two colors, name and shape", functi
                         suite:expect(key).toBe("a123")
                         suite:expect(f.decoration.getDecoration(id).name).toBe(name)
                         assert(name:find(pattern.name, 1, true))
-                        assert(wrap == art.wrap(layout, pattern, front, back) and not paths[wrap])
+                        local generated, mask = art.wrap(layout, pattern, front, back)
+                        assert(wrap == generated and not paths[wrap])
+                        assert(generated:find("textures\\ashfallPaintings\\", 1, true) == 1)
+                        assert(mask == "textures\\Ashfall\\clay\\art-" .. layout .. "-black-" .. pattern.id)
                         paths[wrap] = true
                     end
                 end
@@ -2547,7 +2523,7 @@ end)
 suite:test("Artwork defers payment, rejects a stale target and finishes only once", function()
     local f = potteryFixture()
     local plate = f.raw.createPotteryRef{ objectId = "ashfall_raw_plate_01" }
-    local id = "art_v1_wash_flowers_dish_a123"
+    local id = "art_v3_white_chevrons_dish_a123"
     local complete, paid, discarded, practiced = nil, 0, 0, 0
     plate.reference.sceneNode = f.makeShapingScene()
     f.require("mer.ashfall.clay.Visuals.PotteryDecals").paintUV = function() return 3 end

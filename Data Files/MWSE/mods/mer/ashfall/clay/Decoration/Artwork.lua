@@ -1,4 +1,4 @@
--- Ashfall can restore finished pieces, including older artwork, without JoP.
+-- Ashfall restores finished pieces from the generated textures without JoP.
 local Artwork = {}
 -- Pigments are RGB bytes shared by the live shader and the baked decal.
 Artwork.colors = {
@@ -29,28 +29,21 @@ Artwork.patterns = {
 }
 local legacyLayouts = { vessel = true, dish = true }
 local layouts = { vessel = true, dish = true, jug = true }
--- Read-only labels for finishes already present on saved pottery.
-local legacyFrames = { rings = "Etched Rings", flowers = "Etched Flowers", diamond = "Etched Diamonds" }
 local colors = {}
 for _, color in ipairs(Artwork.colors) do colors[color.id] = color end
 local patterns = {}
 for _, pattern in ipairs(Artwork.patterns) do patterns[pattern.id] = pattern end
 
-local legacyNames = { etch = "Clay Etching", wash = "Watercolor" }
-local legacyBorders = {
-    plain = "", rings = "Incised Rings", flowers = "Floral Imprint",
-    diamond = "Geometric", bands = "Painted Bands",
-}
-local function wrapPath(layout, frame)
-    return "textures\\Ashfall\\clay\\art-" .. layout .. "-" .. frame
-end
-
 function Artwork.wrap(layout, pattern, front, back, version)
-    if not back.pigment then return wrapPath(layout, front.id .. "-" .. pattern.id) end
     local cache = version == "4" and "slip1" or version == "5" and "slip2" or "slip3"
-    if layout ~= "dish" and (not version or version == "7") then cache = "slip4" end
+    if not back.pigment then
+        cache = "slip-mask"
+    elseif layout ~= "dish" and (not version or version == "7") then
+        cache = "slip4"
+    end
     local name = table.concat({ cache, layout, pattern.id, front.id, back.id }, "-")
-    return "textures\\ashfallPaintings\\" .. name, wrapPath(layout, "black-" .. pattern.id)
+    local mask = "textures\\Ashfall\\clay\\art-" .. layout .. "-black-" .. pattern.id
+    return "textures\\ashfallPaintings\\" .. name, mask
 end
 
 function Artwork.makeId(paint, pattern, layout, key)
@@ -79,28 +72,9 @@ function Artwork.parse(id)
     if color then
         local paint, pattern = colors[color], patterns[motif]
         if not paint or not paint.pigment or not pattern or not layouts[shape] then return end
-        return token, "Painted " .. paint.name .. " (" .. pattern.name .. ")", wrapPath(shape, color .. "-" .. motif)
+        return token, "Painted " .. paint.name .. " (" .. pattern.name .. ")",
+            (Artwork.wrap(shape, pattern, paint, colors.clear))
     end
-    local style, layout, key = id:match("^art_v2_(%a+)_(%a+)_(%x+)$")
-    if style then
-        if not legacyLayouts[layout] then return end
-        if style == "red" then return key, "Painted Red", wrapPath(layout, style) end
-        if colors[style] and colors[style].pigment then
-            return key, "Painted " .. colors[style].name, wrapPath(layout, style)
-        end
-        local label = legacyFrames[style]
-        if not label then return end
-        return key, label, style ~= "rings" and wrapPath(layout, style) or nil
-    end
-
-    local legacy = id:match("^etch_v1_(%x+)$")
-    if legacy then return legacy, "Etching" end
-    local medium, frame, form, oldKey = id:match("^art_v1_(%a+)_(%a+)_(%a+)_(%x+)$")
-    local name, border = legacyNames[medium], legacyBorders[frame]
-    if not name or not border or not legacyLayouts[form] then return end
-    if frame ~= "plain" then name = name .. " (" .. border .. ")" end
-    local wrap = (frame ~= "plain" and frame ~= "rings") and wrapPath(form, frame)
-    return oldKey, name, wrap
 end
 
 return Artwork
