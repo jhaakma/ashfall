@@ -175,6 +175,7 @@ clayConfig.potteryRecipes = {
         name = "Plant Pot",
         shape = "ashfall:plant-pot",
         id = "ashfall_planter_raw_01",
+        artworkLayout = "vessel",
         firedItemId = "ashfall_planter_clay_01",
         brokenId = "ashfall_planter_break_01",
         maxSteepness = math.rad(planterConfig.maxSteepnessDegrees),

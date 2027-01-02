@@ -2741,7 +2741,12 @@ local function inventoryArtwork(id)
 end
 
 suite:test("Inventory artwork splits a single plain piece only after the painting finishes", function()
-    for id, layout in pairs{ ashfall_amphora_raw_01 = "vessel", ashfall_raw_plate_01 = "dish", ashfall_raw_jug_01 = "jug" } do
+    for id, layout in pairs{
+        ashfall_amphora_raw_01 = "vessel",
+        ashfall_planter_raw_01 = "vessel",
+        ashfall_raw_plate_01 = "dish",
+        ashfall_raw_jug_01 = "jug",
+    } do
         local f = inventoryArtwork(id)
         assert(f.equip() == false and f.menu.cancels)
         f.paint()
@@ -2775,6 +2780,8 @@ suite:test("Inventory artwork respects dampness, target identity and existing po
     assert(f.equip(f.other) == nil and not f.menu)
     assert(inventoryArtwork("ashfall_teapot_raw_01").equip() == nil)
     assert(inventoryArtwork("ashfall_amphora_clay_01").equip() == nil)
+    assert(inventoryArtwork("ashfall_planter_raw_hand").equip() == nil)
+    assert(inventoryArtwork("ashfall_planter_clay_01").equip() == nil)
 end)
 
 suite:test("Inventory artwork refunds pigment if the stack cannot be split", function()
