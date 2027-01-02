@@ -336,8 +336,9 @@ function FiredPottery.updateHeatSimple(reference, heatSource)
 end
 
 ---@param data Ashfall.FiredPotteryData
+---@param recipe Ashfall.PotteryRecipe?
 ---@return Ashfall.Clay.PotteryDecals[]
-local function firedDecals(data)
+local function firedDecals(data, recipe)
     local decals = {}
     local decoration = Decoration.getDecoration(data.decorationId)
     if decoration then
@@ -345,27 +346,29 @@ local function firedDecals(data)
     end
     -- As on a fresh impact, the cracks must render above the finish.
     if data.cracked then
-        table.insert(decals, PotteryDecals.getCrackDecal(data.crackVariant))
+        table.insert(decals, PotteryDecals.getCrackDecal(data.crackVariant, recipe))
     end
     return decals
 end
 
 function FiredPottery:getDecals()
-    return firedDecals(self.data)
+    return firedDecals(self.data, PotteryRecipe.getRecipeByFiredItemId(self.item.id))
 end
 
 -- A hanging pot is a mesh on the campfire, without a reference of its own.
 ---@param node niNode
 ---@param data Ashfall.FiredPotteryData
-function FiredPottery.applyDecals(node, data)
-    for _, decal in ipairs(firedDecals(data)) do
+---@param recipe Ashfall.PotteryRecipe?
+function FiredPottery.applyDecals(node, data, recipe)
+    for _, decal in ipairs(firedDecals(data, recipe)) do
         decal:applyDecal(node)
     end
 end
 
 function FiredPottery:setDecals()
     if not self.reference or not self.reference.sceneNode then return end
-    FiredPottery.applyDecals(self.reference.sceneNode, self.data)
+    local recipe = PotteryRecipe.getRecipeByFiredItemId(self.item.id)
+    FiredPottery.applyDecals(self.reference.sceneNode, self.data, recipe)
 end
 
 ---Returns true if item is a fired pottery item

@@ -512,7 +512,7 @@ function UnfiredPottery:breakPottery()
         table.insert(decals, decal)
     end
     if self.data.cracked then
-        table.insert(decals, PotteryDecals.getCrackDecal(self.data.crackVariant))
+        table.insert(decals, PotteryDecals.getCrackDecal(self.data.crackVariant, self:getRecipe()))
     end
 
     local shouldNotifyPlayer = self:shouldNotifyPlayer()
@@ -822,7 +822,7 @@ function UnfiredPottery:decorate(decorationId, painting)
             return
         end
         if self.data.cracked then
-            local cracks = PotteryDecals.getCrackDecal(self.data.crackVariant)
+            local cracks = PotteryDecals.getCrackDecal(self.data.crackVariant, self:getRecipe())
             if cracks then cracks:removeDecal(self.reference.sceneNode) end
         end
         self:updateVisuals()

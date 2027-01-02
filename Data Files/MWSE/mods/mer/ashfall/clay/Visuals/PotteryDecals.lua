@@ -206,9 +206,29 @@ function PotteryDecals:removeDecal(sceneNode)
     end
 end
 
----Legacy cracked pieces have no variant and retain their original appearance.
-function PotteryDecals.getCrackDecal(variant)
-    return (type(variant) == "string" and PotteryDecals.get(variant)) or PotteryDecals.get("cracks")
+-- Keep the stored pattern stable and use its scale variant for this recipe.
+local crackAlternates = {
+    cracks = 1,
+    ["crack-branch"] = 2,
+    ["crack-rim"] = 1,
+    ["crack-crossgrain"] = 2,
+    ["crack-fork"] = 1,
+    ["crack-wide-branch"] = 2,
+    ["crack-wide-split"] = 1,
+    ["crack-wide-rimfall"] = 2,
+    ["crack-wide-shear"] = 1,
+}
+
+---@param variant string?
+---@param recipe Ashfall.PotteryRecipe?
+function PotteryDecals.getCrackDecal(variant, recipe)
+    local id = type(variant) == "string" and variant:lower() or "cracks"
+    local alternate = crackAlternates[id]
+    if recipe and recipe.crackDensity and alternate then
+        local scaled = PotteryDecals.get(("crack-%s-%d"):format(recipe.crackDensity, alternate))
+        if scaled then return scaled end
+    end
+    return PotteryDecals.get(id) or PotteryDecals.get("cracks")
 end
 
 ---Apply cracked decal (convenience wrapper for backwards compatibility)

@@ -110,6 +110,7 @@ clayConfig.potteryRecipes = {
     --cup
     {
         name = "Cup",
+        crackDensity = "coarse",
         shape = "ashfall:cup",
         id = "ashfall_raw_cup_01",
         brokenId = "ashfall_cup_break_01",
@@ -135,6 +136,7 @@ clayConfig.potteryRecipes = {
     --goblet
     {
         name = "Goblet",
+        crackDensity = "coarse",
         shape = "ashfall:goblet",
         id = "ashfall_raw_gob_01",
         brokenId = "ashfall_gob_break_01",
@@ -173,6 +175,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Plant Pot",
+        crackDensity = "fine",
         shape = "ashfall:plant-pot",
         id = "ashfall_planter_raw_01",
         artworkLayout = "vessel",
@@ -190,6 +193,7 @@ clayConfig.potteryRecipes = {
     --Large
     {
         name = "Water Jug",
+        crackDensity = "fine",
         largeCracks = true,
         id = "ashfall_raw_jug_01",
         artworkLayout = "jug",
@@ -232,6 +236,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Amphora",
+        crackDensity = "dense",
         largeCracks = true,
         iconOrientation = { z = 0 },
         id = "ashfall_amphora_raw_01",
@@ -262,6 +267,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Cup",
+        crackDensity = "coarse",
         shape = "ashfall:cup",
         id = "ashfall_raw_cup_hand",
         firedItemId = "ashfall_clay_cup_hand",
@@ -274,6 +280,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Plant Pot",
+        crackDensity = "fine",
         shape = "ashfall:plant-pot",
         id = "ashfall_planter_raw_hand",
         firedItemId = "ashfall_planter_clay_hand",
@@ -300,6 +307,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Goblet",
+        crackDensity = "coarse",
         shape = "ashfall:goblet",
         id = "ashfall_raw_gob_hand",
         firedItemId = "ashfall_clay_gob_hand",
@@ -426,6 +434,17 @@ clayConfig.potteryDecals = {
     { id = "crack-wide-rimfall", texturePath = "textures\\Ashfall\\clay\\crack-wide-rimfall.dds", uvIndex = 1 },
     { id = "crack-wide-shear", texturePath = "textures\\Ashfall\\clay\\crack-wide-shear.dds", uvIndex = 1 },
 }
+
+for _, density in ipairs{ "coarse", "fine", "dense" } do
+    for index = 1, 2 do
+        local id = ("crack-%s-%d"):format(density, index)
+        table.insert(clayConfig.potteryDecals, {
+            id = id,
+            texturePath = "textures\\Ashfall\\clay\\" .. id .. ".dds",
+            uvIndex = 1,
+        })
+    end
+end
 
 ---@type Ashfall.Clay.DecorationData[]
 clayConfig.decorations = {

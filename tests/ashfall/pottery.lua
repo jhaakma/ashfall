@@ -3490,6 +3490,38 @@ suite:test("The first crack chooses once from the vessel size pool while legacy 
     checkVariants(amphora, 4, 3, { "crack-wide-rimfall", "crack-wide-shear" })
 end)
 
+suite:test("Crack decals use the recipe density without changing the saved variant", function()
+    local f = potteryFixture()
+    f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
+    f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
+    local decals = f.require("mer.ashfall.clay.Visuals.PotteryDecals")
+    local config = f.require("mer.ashfall.clay.config")
+    local recipes = {}
+    for _, recipe in ipairs(config.potteryRecipes) do
+        recipes[recipe.id] = recipe
+    end
+    for _, data in ipairs(config.potteryDecals) do
+        decals.register(data)
+    end
+
+    local expected = {
+        { "ashfall_raw_cup_01", "crack-branch", "crack-coarse-2" },
+        { "ashfall_raw_cup_hand", nil, "crack-coarse-1" },
+        { "ashfall_raw_gob_01", "crack-rim", "crack-coarse-1" },
+        { "ashfall_raw_jug_01", "crack-wide-branch", "crack-fine-2" },
+        { "ashfall_amphora_raw_01", "crack-wide-split", "crack-dense-1" },
+        { "ashfall_planter_raw_01", "crack-branch", "crack-fine-2" },
+        { "ashfall_raw_plate_01", "crack-branch", "crack-branch" },
+        { "ashfall_teapot_raw_01", "crack-wide-branch", "crack-wide-branch" },
+    }
+    for _, row in ipairs(expected) do
+        local recipe = assert(recipes[row[1]])
+        local decal = assert(decals.getCrackDecal(row[2], recipe))
+        suite:expect(decal.id).toBe(row[3])
+        suite:expect(decal.uvIndex).toBe(1)
+    end
+end)
+
 suite:test("Saved temper is restored under the finish on pottery and on loose clay", function()
     local f = potteryFixture(true)
     local manager, layers = nil, {}
