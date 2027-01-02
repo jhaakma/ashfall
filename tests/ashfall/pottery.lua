@@ -3508,6 +3508,7 @@ suite:test("Crack decals use the recipe density without changing the saved varia
         { "ashfall_raw_cup_01", "crack-branch", "crack-coarse-2" },
         { "ashfall_raw_cup_hand", nil, "crack-coarse-1" },
         { "ashfall_raw_gob_01", "crack-rim", "crack-coarse-1" },
+        { "ashfall_oillamp_raw_01", "crack-branch", "crack-coarse-2" },
         { "ashfall_raw_jug_01", "crack-wide-branch", "crack-fine-2" },
         { "ashfall_amphora_raw_01", "crack-wide-split", "crack-dense-1" },
         { "ashfall_planter_raw_01", "crack-branch", "crack-fine-2" },

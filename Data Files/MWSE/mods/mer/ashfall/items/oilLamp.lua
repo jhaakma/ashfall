@@ -236,7 +236,7 @@ local function updateHeldVisuals(reference, item, pottery)
     setFlame(switch, "LIT")
     if pottery and switch.parent then
         local body = switch.parent:getObjectByName("POTTERY_BODY")
-        if body then FiredPottery.applyDecals(body, pottery) end
+        if body then FiredPottery.applyDecals(body, pottery, item) end
     end
     heldNodes[switch] = true
 end
@@ -320,7 +320,7 @@ event.register("CraftingFramework:EndPlacement", function(e)
     event.trigger("Ashfall:UpdateAttachNodes", { reference = reference })
 
     local pottery = reference.data.Ashfall_FiredPottery
-    if pottery then FiredPottery.applyDecals(reference.sceneNode, pottery) end
+    if pottery then FiredPottery.applyDecals(reference.sceneNode, pottery, reference.baseObject) end
 end)
 
 event.register("uiObjectTooltip", function(e)

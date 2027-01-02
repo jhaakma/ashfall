@@ -320,6 +320,7 @@ clayConfig.potteryRecipes = {
     },
     {
         name = "Oil Lamp",
+        crackDensity = "coarse",
         id = "ashfall_oillamp_raw_01",
         firedItemId = OilLampRecords.id,
         brokenId = "ashfall_oillamp_break_01",
