@@ -3,6 +3,7 @@ local logger = common.createLogger("Decoration")
 local Decals = require("mer.ashfall.clay.Visuals.PotteryDecals")
 local Campfire = require("mer.ashfall.camping.campfire.Campfire")
 local Ingredients = require("mer.ashfall.clay.Ingredients")
+local Artwork = require("mer.ashfall.clay.Decoration.Artwork")
 
 ---Class for handling the registration and application of clay decorations
 ---@class Ashfall.Clay.Decoration : Ashfall.Clay.DecorationData
@@ -79,6 +80,13 @@ end
 ---@param id string The ID of the decoration to retrieve
 ---@return Ashfall.Clay.Decoration|nil The decoration with the specified ID, or nil
 function Decoration.getDecoration(id)
+    local key, name = Artwork.parse(id)
+    if key then
+        -- The versioned ID travels with the individual pot, never the recipe list.
+        return setmetatable({
+            id = id, name = name, artwork = true, skillRequirement = Decoration.DEFAULTS.skillRequirement, ingredients = {},
+        }, { __index = Decoration })
+    end
     return Decoration.registeredDecorations[id]
 end
 
@@ -105,25 +113,29 @@ end
 ---Apply raw decoration decal to the given scene node
 ---@param sceneNode niNode
 function Decoration:applyRaw(sceneNode)
-    self:getRawDecal():applyDecal(sceneNode)
+    local decal = self:getRawDecal()
+    if decal then return decal:applyDecal(sceneNode) end
 end
 
 ---Apply fired decoration decal to the given scene node
 ---@param sceneNode niNode
 function Decoration:applyFired(sceneNode)
-    self:getFiredDecal():applyDecal(sceneNode)
+    local decal = self:getFiredDecal()
+    if decal then return decal:applyDecal(sceneNode) end
 end
 
 --Remove raw decal
 ---@param sceneNode niNode
 function Decoration:removeRaw(sceneNode)
-    self:getRawDecal():removeDecal(sceneNode)
+    local decal = self:getRawDecal()
+    if decal then decal:removeDecal(sceneNode) end
 end
 
 --Remove fired decal
 ---@param sceneNode niNode
 function Decoration:removeFired(sceneNode)
-    self:getFiredDecal():removeDecal(sceneNode)
+    local decal = self:getFiredDecal()
+    if decal then decal:removeDecal(sceneNode) end
 end
 
 ---Check if the player has the required ingredients to apply this decoration

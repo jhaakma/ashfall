@@ -128,24 +128,23 @@ function Temper.consume(count)
     return receipt ~= nil, receipt
 end
 
----@param e referenceActivatedEventData
-function Temper.onReferenceActivated(e)
-    local isCompatible = e.reference and Temper.isCompatible(e.reference.object.id)
-    if not isCompatible then
-        logger:trace("Reference %s is not temper compatible", e.reference.id)
-        return
+---@param reference tes3reference
+function Temper.restoreVisuals(reference)
+    if reference.sceneNode and Temper.isTempered{ reference = reference } then
+        Decals.get("temper"):applyDecal(reference.sceneNode)
     end
-    local tempered = Temper.isTempered{ reference = e.reference }
-    if not tempered then
-        logger:trace("Reference %s does not have temper", e.reference.id)
-        return
-    end
-    logger:debug("Reapplying temper decal to reference %s", e.reference.id)
-    Decals.get("temper"):applyDecal(e.reference.sceneNode)
 end
 
 function Temper.initialise()
-    event.register("referenceActivated", Temper.onReferenceActivated)
+    -- The framework also visits already active references on save load.
+    -- Shaped pottery restores temper in layer order in its own visual pass.
+    local UnfiredPottery = require("mer.ashfall.clay.UnfiredPottery")
+    require("CraftingFramework").ReferenceManager:new{
+        requirements = function(_, ref)
+            return Temper.isCompatible(ref.baseObject.id) and not UnfiredPottery.isUnfiredItem(ref.baseObject)
+        end,
+        onActivated = function(_, ref) Temper.restoreVisuals(ref) end,
+    }
     logger:debug("Temper system initialised")
 end
 

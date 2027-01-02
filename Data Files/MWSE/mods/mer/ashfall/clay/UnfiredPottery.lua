@@ -534,6 +534,7 @@ function UnfiredPottery:updateVisuals()
         logger:warn("UnfiredPottery:setDecals() called but no reference present")
         return
     end
+    Temper.restoreVisuals(self.reference)
     self:updateDecorationVisuals()
     PotteryBreaking.setDecals(self.reference, self.data)
     local dampComponent = self:getDampComponent()
@@ -776,7 +777,7 @@ function UnfiredPottery:hasDecoration()
 end
 
 
-function UnfiredPottery:decorate(decorationId)
+function UnfiredPottery:decorate(decorationId, painting)
     local decoration = Decoration.getDecoration(decorationId)
     if not decoration then
         logger:trace("Invalid decoration ID: %s", decorationId)
@@ -784,26 +785,60 @@ function UnfiredPottery:decorate(decorationId)
     end
     logger:debug("Decorating pottery with decoration: %s", decoration.name)
 
-    if not self.reference or self:hasDecoration() then return end
-    local handle = tes3.makeSafeObjectHandle(self.reference)
-    tes3.playSound{
-        reference = self.reference,
-        sound = "corpDRAG"
-    }
-
+    local inventory = not self.reference
+    if (inventory and not (painting and painting.animateInventory)) or self:hasDecoration() then
+        if painting and self.data.decorationId ~= decorationId then painting.discard() end
+        return
+    end
+    if decoration.artwork and not painting then return end
+    local handle = self.reference and tes3.makeSafeObjectHandle(self.reference)
     local action = tuning.decoration
-    common.helper.fadeTimeOut(action.hoursPassed, action.fadeSeconds, nil, nil, function()
-        if not handle:valid() or not self.reference or self.reference.deleted or self:hasDecoration() then return end
-        if not self:dryEnoughToDecorate() or common.skills.pottery.current < decoration.skillRequirement then return end
-        if not decoration:playerHasIngredients() or not decoration:consumeIngredients() then return end
+    local finished = false
+    local function complete()
+        if finished then return end
+        finished = true
+        if not inventory and (not handle:valid() or not self.reference or self.reference.deleted
+            or self:hasDecoration() or not self:dryEnoughToDecorate()
+            or common.skills.pottery.current < decoration.skillRequirement) then
+            if painting then painting.discard() end
+            return
+        end
+        if painting then
+            if not painting.valid() or not painting.pay() then
+                painting.discard()
+                tes3.messageBox("Unable to apply the artwork.")
+                return
+            end
+            local gameHour = tes3.findGlobal("gameHour")
+            gameHour.value = gameHour.value + action.hoursPassed
+        elseif not decoration:playerHasIngredients() or not decoration:consumeIngredients() then
+            return
+        end
         self.data.decorationId = decorationId
+        if painting then painting.practice() end
         common.skills.pottery:exercise(decoration.skillRequirement * action.practiceMultiplier)
+        if inventory then
+            tes3.updateInventoryGUI{ reference = tes3.player }
+            return
+        end
         if self.data.cracked then
             local cracks = PotteryDecals.getCrackDecal(self.data.crackVariant)
             if cracks then cracks:removeDecal(self.reference.sceneNode) end
         end
         self:updateVisuals()
-    end)
+    end
+
+    if inventory then
+        painting.animateInventory(complete)
+    elseif painting then
+        local root = self.reference.sceneNode
+        local body = root:getObjectByName("POTTERY_BODY") or root
+        local raw = decoration:getRawDecal()
+        painting.animate(body, PotteryDecals.paintUV(root), raw.texture, complete, raw.border)
+    else
+        tes3.playSound{ reference = self.reference, sound = "corpDRAG" }
+        common.helper.fadeTimeOut(action.hoursPassed, action.fadeSeconds, nil, nil, complete)
+    end
 end
 
 function UnfiredPottery:dryEnoughToDecorate()
@@ -919,6 +954,19 @@ function UnfiredPottery.resetAnimationTime(root)
 end
 
 
+---@param e equipEventData
+function UnfiredPottery.onEquip(e)
+    if e.reference ~= tes3.player or not e.item or not tes3ui.menuMode() then return end
+    local recipe = PotteryRecipe.getRecipeByRawItemId(e.item.id)
+    if not recipe or not recipe.canDecorate or not recipe.artworkLayout then return end
+    local pottery = UnfiredPottery:new{ item = e.item, itemData = e.itemData }
+    if not pottery or pottery:hasDecoration() then return end
+    local button = UnfiredPottery.artworkButton(pottery)
+    if not button then return end
+    tes3ui.showMessageMenu{ message = e.item.name, buttons = { button }, cancels = true }
+    return false
+end
+
 ---@param e activateEventData
 function UnfiredPottery.onActivate(e)
     if tes3ui.menuMode() then return end
@@ -939,7 +987,7 @@ function UnfiredPottery.onActivate(e)
         reference = pottery.reference,
     }
 
-    tes3ui.showMessageMenu{
+    local menu = {
         message = e.target.object.name,
         buttons = {
             {
@@ -978,6 +1026,11 @@ function UnfiredPottery.onActivate(e)
         },
         cancels = true
     }
+    if UnfiredPottery.artworkButton then
+        local artwork = UnfiredPottery.artworkButton(pottery)
+        if artwork then table.insert(menu.buttons, 2, artwork) end
+    end
+    tes3ui.showMessageMenu(menu)
     return false
 end
 

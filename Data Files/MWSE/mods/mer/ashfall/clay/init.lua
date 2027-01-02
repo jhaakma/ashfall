@@ -15,6 +15,8 @@ local PotteryBreaking = require("mer.ashfall.clay.PotteryBreaking")
 local Temper = require("mer.ashfall.clay.Temper")
 local HeatedItem = require("mer.ashfall.clay.HeatedItem")
 local Decoration = require("mer.ashfall.clay.Decoration.Decoration")
+local Painting = require("mer.ashfall.clay.Decoration.Painting")
+local Artwork = require("mer.ashfall.clay.Decoration.Artwork")
 local BrickMould = require("mer.ashfall.clay.BrickMould")
 local Brick = require("mer.ashfall.clay.Brick")
 local Kiln = require("mer.ashfall.clay.Kiln")
@@ -96,3 +98,14 @@ end
 
 Brick.menuActivator:registerRecipes(clayConfig.brickRecipes)
 CraftingFramework.Recipe:new(clayConfig.legacyBrickWallRecipe)
+
+event.trigger("Ashfall:PotteryReady", {
+    version = 7,
+    colors = Artwork.colors,
+    registerPainter = function(painter)
+        UnfiredPottery.artworkButton = Painting.register(painter)
+        if painter.supportsInventory then
+            event.register("equip", UnfiredPottery.onEquip)
+        end
+    end,
+})
