@@ -53,7 +53,9 @@ function PotteryBreaking.setDecals(reference, data)
 
     if data.cracked then
         logger:debug("Applying cracked decal to pottery: %s", reference.id)
-        local cracks = PotteryDecals.getCrackDecal(data.crackVariant)
+        local id = reference.baseObject.id
+        local recipe = PotteryRecipe.getRecipeByRawItemId(id) or PotteryRecipe.getRecipeByFiredItemId(id)
+        local cracks = PotteryDecals.getCrackDecal(data.crackVariant, recipe)
         if cracks then
             cracks:applyDecal(reference.sceneNode)
         end

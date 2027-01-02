@@ -2183,7 +2183,11 @@ suite:test("Generated raw and fired icons look down on pottery and cache the res
             for _, id in ipairs{ recipe.id, recipe.firedItemId } do
                 local item = { id = id, mesh = id .. ".nif", supportsLuaData = true }
                 local view = assert(icons.getTexture(item), id)
-                assert(view.x < 0 and view.x > -90, id .. " must show the top")
+                if recipe.id == "ashfall_raw_plate_01" or recipe.id == "ashfall_raw_plate_hand" then
+                    assert(view.x == -90 and view.y == 0 and view.z == 0, id .. " must face straight up")
+                else
+                    assert(view.x < 0 and view.x > -90, id .. " must show the top")
+                end
                 suite:expect(icons.getTexture(item)).toBe(view)
             end
         end
@@ -2452,6 +2456,449 @@ suite:test("Staged hand temper spends one shard for one lump and refunds a faile
     suite:expect(shards).toBe(3)
     suite:expect(clay.count).toBe(1)
     suite:expect(#f.xp).toBe(2)
+end)
+
+suite:test("Pottery artwork restores cached finishes without loading the painter", function()
+    local f = potteryFixture()
+    local art = f.require("mer.ashfall.clay.Decoration.Artwork")
+    suite:expect(#art.colors).toBe(3)
+    local materials = { black = "ashfall_ingred_coal_01", white = "ingred_bonemeal_01" }
+    for _, color in ipairs(art.colors) do
+        assert(color.ingredient == materials[color.id])
+        assert((color.pigment ~= nil) == (color.ingredient ~= nil))
+    end
+    local finish = assert(f.decoration.getDecoration("art_v3_white_chevrons_dish_a123"))
+    suite:expect(finish.name).toBe("Painted White (Chevrons)")
+    assert(not art.parse("art_v2_red_vessel_a123"))
+    assert(not art.parse("art_v1_wash_flowers_dish_a123"))
+    assert(not art.parse("etch_v1_f00"))
+end)
+
+suite:test("Each painted pattern retains its two colors, name and shape", function()
+    local f = potteryFixture()
+    local art = f.require("mer.ashfall.clay.Decoration.Artwork")
+    suite:expect(#art.patterns).toBe(16)
+    local rows = {}
+    for _, pattern in ipairs(art.patterns) do
+        assert(pattern.row >= 0 and pattern.row < #art.patterns and not rows[pattern.row])
+        rows[pattern.row] = true
+        for _, layout in ipairs{ "dish", "vessel", "jug" } do
+            local paths = {}
+            for _, front in ipairs(art.colors) do
+                for _, back in ipairs(art.colors) do
+                    if front ~= back then
+                        local paint = { front = front, back = back }
+                        local id = art.makeId(paint, pattern, layout, "a123")
+                        local key, name, wrap = art.parse(id)
+                        suite:expect(key).toBe("a123")
+                        suite:expect(f.decoration.getDecoration(id).name).toBe(name)
+                        assert(name:find(pattern.name, 1, true))
+                        local generated, mask = art.wrap(layout, pattern, front, back)
+                        assert(wrap == generated and not paths[wrap])
+                        assert(generated:find("textures\\ashfallPaintings\\", 1, true) == 1)
+                        assert(mask == "textures\\Ashfall\\clay\\art-" .. layout .. "-black-" .. pattern.id)
+                        paths[wrap] = true
+                    end
+                end
+            end
+        end
+    end
+    assert(not art.parse("art_v3_red_strokes_vessel_a123"))
+    assert(not art.parse("art_v3_flowers_maze_dish_a123"))
+    assert(not art.parse("art_v3_white_unknown_dish_a123"))
+    assert(not art.parse("art_v3_white_waves_unknown_a123"))
+    assert(not art.parse("art_v4_white_white_waves_dish_a123"))
+    assert(not art.parse("art_v4_clear_clear_maze_vessel_a123"))
+    assert(not art.parse("art_v4_black_red_maze_vessel_a123"))
+    assert(not art.parse("art_v7_white_black_maze_teapot_a123"))
+    assert(not art.parse("art_v6_white_black_maze_teapot_a123"))
+    assert(not art.parse("art_v2_black_jug_a123"))
+    local _, _, bands = art.parse("art_v4_white_black_chevrons_vessel_a123")
+    local _, _, coat = art.parse("art_v5_white_black_chevrons_vessel_a123")
+    local _, _, grain = art.parse("art_v6_white_black_chevrons_vessel_a123")
+    assert(grain:find("slip3-", 1, true))
+    assert(bands:find("slip1-", 1, true) and coat:find("slip2-", 1, true))
+    local _, _, clear = art.parse("art_v3_white_chevrons_dish_a123")
+    local _, _, vessel = art.parse("art_v7_black_white_weave_jug_a123")
+    local _, _, compact = art.parse("art_v8_white_clear_chevrons_dish_a123")
+    assert(clear:find("slip-mask-", 1, true) and vessel:find("slip4-", 1, true))
+    assert(compact:find("slip5-", 1, true) and compact ~= clear)
+    assert(not art.parse("art_v8_clear_clear_chevrons_dish_a123"))
+end)
+
+suite:test("Artwork defers payment, rejects a stale target and finishes only once", function()
+    local f = potteryFixture()
+    local plate = f.raw.createPotteryRef{ objectId = "ashfall_raw_plate_01" }
+    local id = "art_v3_white_chevrons_dish_a123"
+    local complete, paid, discarded, practiced = nil, 0, 0, 0
+    plate.reference.sceneNode = f.makeShapingScene()
+    f.require("mer.ashfall.clay.Visuals.PotteryDecals").paintUV = function() return 3 end
+    local work = {
+        animate = function(_, uv, _, callback) assert(uv == 3) complete = callback end,
+        discard = function() discarded = discarded + 1 end,
+        valid = function() return true end,
+        pay = function() paid = paid + 1 return true end,
+        practice = function() practiced = practiced + 1 end,
+    }
+    plate:decorate(id)
+    assert(not plate:hasDecoration())
+    plate:decorate(id, work)
+    assert(not plate:hasDecoration() and paid == 0)
+    plate.reference.deleted = true
+    complete()
+    assert(paid == 0 and discarded == 1 and practiced == 0)
+    plate.reference.deleted = false
+    plate:decorate(id, work)
+    complete()
+    complete()
+    suite:expect(plate.data.decorationId).toBe(id)
+    suite:expect(paid).toBe(1)
+    suite:expect(discarded).toBe(1)
+    suite:expect(practiced).toBe(1)
+    suite:expect(#f.xp).toBe(1)
+end)
+
+suite:test("Wheel plate artwork uses clay UVs for full-resolution underside slip", function()
+    local f = potteryFixture()
+    f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
+    f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
+    f.ni = { texturingPropertyClampMode = { clampSclampT = 0 } }
+    f.lfs = { attributes = function(path)
+        return path:find("slip5-dish-", 1, true) and 43856 or 512
+    end }
+    local decals = f.require("mer.ashfall.clay.Visuals.PotteryDecals")
+
+    local function shape(name)
+        local prop = { maps = {} }
+        function prop:clone() return self end
+        function prop:addDecalMap(texture)
+            local map = { texture = texture }
+            table.insert(self.maps, map)
+            return map
+        end
+        function prop:removeDecalMap(index) table.remove(self.maps, index) end
+        return { name = name, texturingProperty = prop, data = { textureSets = 4 } }
+    end
+
+    for _, case in ipairs{
+        { stage = "raw", color = "black", marker = "POTTERY_UNDERSIDE", slip = "slip_bl_r.dds" },
+        { stage = "fired", color = "white", marker = "POTTERY_UNDERSIDE_4", slip = "slip_w.dds" },
+        { stage = "fired", color = "clear", marker = "POTTERY_UNDERSIDE" },
+    } do
+        local top, underside = shape("PlateBody"), shape(case.marker)
+        local model = {
+            children = { top, underside },
+            getObjectByName = function(_, name) return name == "POTTERY_UV_PAINT_3" and true or nil end,
+            updateProperties = noop,
+        }
+        local foreground = case.color == "black" and "white" or "black"
+        local finish = case.stage .. "_art_v8_" .. foreground .. "_" .. case.color .. "_weave_dish_a123"
+        local decal = assert(decals.get(finish))
+        assert(decal:matchesSurface(top) and not decal:matchesSurface(underside))
+        decal:applyDecal(model)
+        local topMaps, bottomMaps = top.texturingProperty.maps, underside.texturingProperty.maps
+        suite:expect(#topMaps).toBe(2)
+        suite:expect(topMaps[1].texCoordSet).toBe(2)
+        suite:expect(topMaps[2].texCoordSet).toBe(3)
+        suite:expect(#bottomMaps).toBe(case.slip and 1 or 0)
+        if case.slip then
+            suite:expect(bottomMaps[1].texCoordSet).toBe(0)
+            assert(bottomMaps[1].texture.fileName:find(case.slip, 1, true))
+        end
+        decal:removeDecal(model)
+        suite:expect(#topMaps).toBe(0)
+        suite:expect(#bottomMaps).toBe(0)
+    end
+end)
+
+suite:test("Raw and fired artwork uses the plain plate underside for transparent foregrounds", function()
+    local f = potteryFixture()
+    f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
+    f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
+    f.ni = { texturingPropertyClampMode = { clampSclampT = 0 } }
+    local damagedWrap
+    f.lfs = { attributes = function(path)
+        if path == damagedWrap then return 0 end
+        if path:find("slip5-dish-", 1, true) then return 43856 end
+        if path:find("slip5-", 1, true) then return 699216 end
+        return 512
+    end }
+    local decals = f.require("mer.ashfall.clay.Visuals.PotteryDecals")
+    for caseIndex, case in ipairs{
+        { "jug", "white", 4, 2 }, { "vessel", "white", 4, 2 },
+        { "dish", "clear", 5, 2 }, { "dish", "clear", 4, 2 }, { "dish", "white", 5, 2 },
+    } do
+        local layout, foreground, sets, wrapUV = unpack(case)
+        local version = "8"
+        local cache = "slip5-"
+        for _, stage in ipairs{ "raw", "fired" } do
+            local id = stage .. "_art_v" .. version .. "_" .. foreground .. "_black_maze_" .. layout .. ("_a12%x"):format(caseIndex)
+            damagedWrap = "Data Files\\textures\\ashfallPaintings\\" .. cache .. layout .. "-maze-" .. foreground
+                .. "-black" .. (stage == "raw" and "_r.dds" or "_f.dds")
+            local fallback = assert(decals.get(id))
+            assert(not fallback.border)
+            local props = { maps = {} }
+            function props:clone() return self end
+            function props:addDecalMap(texture)
+                local map = { texture = texture }
+                table.insert(self.maps, map)
+                return map
+            end
+            function props:removeDecalMap(index) table.remove(self.maps, index) end
+            local original = { textureSets = sets, vertexCount = 2, texCoords = {}, markAsChanged = noop }
+            for i = 1, sets * 2 do original.texCoords[i] = { x = i, y = -i } end
+            function original:copy()
+                local copy = { textureSets = sets, vertexCount = 2, markAsChanged = noop, copy = self.copy }
+                copy.texCoords = {}
+                for i, uv in ipairs(self.texCoords) do copy.texCoords[i] = { x = uv.x, y = uv.y } end
+                return copy
+            end
+            local shape = { data = original, texturingProperty = props }
+            local model = {
+                children = { shape },
+                getObjectByName = function(_, name) if name == "POTTERY_UV_PAINT_3" then return true end end,
+                updateProperties = noop,
+            }
+            fallback:applyDecal(model)
+            suite:expect(#props.maps).toBe(1)
+            suite:expect(props.maps[1].texCoordSet).toBe(3)
+            damagedWrap = nil
+            local decal = assert(decals.get(id))
+            decal:applyDecal(model)
+            suite:expect(#props.maps).toBe(2)
+            suite:expect(props.maps[1].texCoordSet).toBe(wrapUV)
+            suite:expect(props.maps[2].texCoordSet).toBe(3)
+            suite:expect(props.maps[2].clampMode).toBe(0)
+            assert(props.maps[1].texture.fileName:find(cache .. layout .. "-maze-" .. foreground .. "-black", 1, true))
+            local swapped = layout == "dish" and foreground == "clear" and sets == 5
+            assert(shape.data.texCoords[5].x == (swapped and 9 or 5))
+            assert(shape.data.texCoords[6].y == (swapped and -10 or -6))
+            assert(original.texCoords[5].x == 5 and shape.data.texCoords[7].x == 7)
+            decal:removeDecal(model)
+            assert(shape.data.texCoords[5].x == 5 and shape.data.texCoords[6].y == -6)
+        end
+    end
+end)
+
+suite:test("Water jug opens its layout only with a compatible painter and mesh", function()
+    local f = potteryFixture()
+    f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
+    f.timer.delayOneFrame = function(callback) callback() end
+    local painting = f.require("mer.ashfall.clay.Decoration.Painting")
+    assert(not f.recipes.getRecipeByRawItemId("ashfall_teapot_raw_01").artworkLayout)
+    local pot = f.raw.createPotteryRef{ objectId = "ashfall_raw_jug_01" }
+    local root = f.makeShapingScene()
+    pot.reference.sceneNode = root
+    local session
+    local painter = { requirement = noop, open = function(options) session = options end }
+    local action = painting.register(painter)
+    local markers = {}
+    root.getObjectByName = function(_, name) return markers[name] end
+    assert(not action(pot))
+    markers.POTTERY_UV_PAINT_3 = true
+    assert(not action(pot))
+    painter.supportedLayouts = { jug = true }
+    local button = assert(action(pot))
+    button.callback()
+    suite:expect(session.layout).toBe("jug")
+end)
+
+local function inventoryArtwork(id)
+    local f = potteryFixture(true)
+    local function get(name) return f.require("mer.ashfall.clay." .. name) end
+    local item = { id = id, name = "Raw pottery", mesh = "raw.nif", supportsLuaData = true }
+    local other = { data = { Ashfall_UnfiredPottery = { quality = 20 } } }
+    local stack = { count = 2, variables = { other } }
+    f.stack, f.other, f.cost, f.practice = stack, other, 0, 0
+    f.tes3.player.object = { inventory = { findItemStack = function(_, target)
+        if target == item then return stack end
+    end } }
+    f.tes3.messageBox = noop
+    f.tes3.addItemData = function(args)
+        assert(args.item == item and args.to == f.tes3.player and #stack.variables < stack.count)
+        local data = { data = {} }
+        table.insert(stack.variables, data)
+        return data
+    end
+    f.tes3ui = { menuMode = function() return true end }
+    f.tes3ui.showMessageMenu = function(menu) f.menu = menu end
+    f.tes3.updateInventoryGUI = function(args) f.updated = args.reference == f.tes3.player end
+    f.timer.delayOneFrame = function(callback) callback() end
+    get("Visuals.PotteryDecals").paintUV = function(root) if root then return 3 end end
+    local ingredients = get("Ingredients")
+    ingredients.getCount = function() return 1 end
+    ingredients.withdraw = function()
+        f.cost = f.cost + 1
+        return { { count = 1 } }
+    end
+    ingredients.refund = function(receipt) f.cost = f.cost - #receipt end
+    f.raw.artworkButton = get("Decoration.Painting").register{
+        supportsInventory = true, supportedLayouts = { jug = true }, requirement = noop,
+        open = function(session) f.session = session end,
+    }
+    function f.equip(data, owner)
+        f.menu = nil
+        return f.raw.onEquip{ reference = owner or f.tes3.player, item = item, itemData = data }
+    end
+    function f.paint()
+        local button = f.menu.buttons[1]
+        assert(button.text == "Create Artwork" and button.enableRequirements())
+        button.callback()
+        local session = assert(f.session)
+        session.apply{
+            key = "abc", pattern = session.patterns[1],
+            style = { front = session.colors[1], back = session.colors[3] },
+            hasSupplies = function() return true end,
+            animateInventory = function(complete) f.complete = complete end,
+            practice = function() f.practice = f.practice + 1 end,
+            discard = function() f.discarded = true end,
+        }
+    end
+    return f
+end
+
+suite:test("Inventory artwork splits a single plain piece only after the painting finishes", function()
+    for id, layout in pairs{
+        ashfall_amphora_raw_01 = "vessel",
+        ashfall_planter_raw_01 = "vessel",
+        ashfall_raw_plate_01 = "dish",
+        ashfall_raw_jug_01 = "jug",
+    } do
+        local f = inventoryArtwork(id)
+        assert(f.equip() == false and f.menu.cancels)
+        f.paint()
+        assert(f.session.layout == layout)
+        assert(#f.stack.variables == 1 and f.cost == 0 and not f.updated)
+        f.complete()
+        f.complete()
+        local data = f.stack.variables[2].data.Ashfall_UnfiredPottery
+        suite:expect(data.decorationId).toBe("art_v8_black_clear_chevrons_" .. layout .. "_abc")
+        assert(not f.other.data.Ashfall_UnfiredPottery.decorationId and f.updated)
+        assert(f.cost == 1 and #f.xp == 1 and f.practice == 1 and f.gameHour.value > 10)
+    end
+end)
+
+suite:test("Inventory artwork respects dampness, target identity and existing pottery data", function()
+    local f = inventoryArtwork("ashfall_raw_jug_01")
+    assert(f.equip(nil, {}) == nil and not f.menu)
+    f.other.data.Ashfall_DampComponent = { dampness = 1 }
+    assert(f.equip(f.other) == false and not f.menu.buttons[1].enableRequirements())
+    f.other.data.Ashfall_DampComponent.dampness = 0
+    f.paint()
+    f.stack.variables = {}
+    f.complete()
+    assert(f.discarded and f.cost == 0 and #f.xp == 0 and f.practice == 0)
+    f.stack.variables = { f.other }
+    assert(f.equip(f.other) == false)
+    f.paint()
+    f.complete()
+    local data = f.other.data.Ashfall_UnfiredPottery
+    assert(data.decorationId and data.quality == 20 and #f.stack.variables == 1)
+    assert(f.equip(f.other) == nil and not f.menu)
+    assert(inventoryArtwork("ashfall_teapot_raw_01").equip() == nil)
+    assert(inventoryArtwork("ashfall_amphora_clay_01").equip() == nil)
+    assert(inventoryArtwork("ashfall_planter_raw_hand").equip() == nil)
+    assert(inventoryArtwork("ashfall_planter_clay_01").equip() == nil)
+end)
+
+suite:test("Inventory artwork refunds pigment if the stack cannot be split", function()
+    local f = inventoryArtwork("ashfall_raw_plate_01")
+    f.tes3.addItemData = noop
+    assert(f.equip() == false)
+    f.paint()
+    f.complete()
+    assert(f.discarded and f.cost == 0 and #f.xp == 0 and f.gameHour.value == 10)
+end)
+
+suite:test("Painted pottery requires a brush and refunds a partial slip payment", function()
+    local f = potteryFixture()
+    local function get(name) return f.require("mer.ashfall." .. name) end
+    f.tes3.messageBox = noop
+    f.timer.delayOneFrame = function(callback) callback() end
+    get("clay.Visuals.PotteryDecals").paintUV = function() return 3 end
+    local ingredients, pigment = get("clay.Ingredients"), 1
+    ingredients.getCount = function() return pigment end
+    ingredients.withdraw = function(id, count)
+        assert(id == "ingred_bonemeal_01" and count == 1)
+        pigment = pigment - count
+        return {}
+    end
+    local plate = f.raw.createPotteryRef{ objectId = "ashfall_raw_plate_01" }
+    plate.reference.sceneNode = f.makeShapingScene()
+    local session, discarded
+    local button = get("clay.Decoration.Painting").register{
+        requirement = noop, open = function(options) session = options end,
+    }(plate)
+    button.callback()
+    local white = { front = session.colors[2], back = session.colors[3] }
+    assert(not session.requirements{ front = white.front, back = white.front }[1].met)
+    local brush = true
+    local work = {
+        style = assert(white), pattern = session.patterns[1], key = "b123",
+        hasSupplies = function() return brush end,
+        animate = function(_, _, _, complete) brush = false complete() end,
+        discard = function() discarded = true end,
+        practice = noop,
+    }
+    session.apply(work)
+    assert(discarded and not plate:hasDecoration())
+    suite:expect(pigment).toBe(1)
+    suite:expect(#f.xp).toBe(0)
+    suite:expect(f.gameHour.value).toBe(10)
+    brush, discarded = true, false
+    work.animate = function(_, _, _, complete) complete() end
+    local withdraw = ingredients.withdraw
+    local refunded = false
+    ingredients.withdraw = function(id)
+        if id == "ingred_bonemeal_01" then return { { count = 1 } } end
+    end
+    ingredients.refund = function(receipt) refunded = receipt[1].count == 1 end
+    white.back = session.colors[1]
+    session.apply(work)
+    assert(discarded and refunded and not plate:hasDecoration())
+    white.back = session.colors[3]
+    discarded, ingredients.withdraw = false, withdraw
+    session.apply(work)
+    assert(not discarded and plate:hasDecoration())
+    suite:expect(pigment).toBe(0)
+    suite:expect(plate.data.decorationId).toBe("art_v8_white_clear_chevrons_dish_b123")
+end)
+
+suite:test("Two-color and negative paintings spend only their selected pigments", function()
+    for _, fg in ipairs{ 1, 3 } do
+        local f = potteryFixture()
+        local function get(name) return f.require("mer.ashfall." .. name) end
+        f.timer.delayOneFrame = function(callback) callback() end
+        get("clay.Visuals.PotteryDecals").paintUV = function() return 3 end
+        local paid, ingredients = {}, get("clay.Ingredients")
+        ingredients.getCount = function() return 1 end
+        ingredients.withdraw = function(id, count)
+            assert(count == 1 and not paid[id])
+            paid[id] = true
+            return {}
+        end
+        local plate = f.raw.createPotteryRef{ objectId = "ashfall_raw_plate_01" }
+        plate.reference.sceneNode = f.makeShapingScene()
+        local session
+        get("clay.Decoration.Painting").register{
+            requirement = noop, open = function(options) session = options end,
+        }(plate).callback()
+        local front, back = session.colors[fg], session.colors[2]
+        session.apply{
+            style = { front = front, back = back }, pattern = session.patterns[1], key = "b123",
+            hasSupplies = function() return true end,
+            animate = function(_, _, _, complete)
+                assert(not next(paid))
+                complete()
+                complete()
+            end,
+            discard = function() error("Rejected valid artwork") end,
+            practice = noop,
+        }
+        assert(paid[back.ingredient] and (not not paid[session.colors[1].ingredient]) == (fg == 1))
+        suite:expect(plate.data.decorationId).toBe("art_v8_" .. front.id .. "_white_chevrons_dish_b123")
+        suite:expect(#f.xp).toBe(1)
+    end
 end)
 
 suite:test("Decoration checks the target and payment at completion and rewards a finish once", function()
@@ -3058,6 +3505,63 @@ suite:test("The first crack chooses once from the vessel size pool while legacy 
     end
     checkVariants(cup, 5, 4, { "crack-crossgrain", "crack-fork" })
     checkVariants(amphora, 4, 3, { "crack-wide-rimfall", "crack-wide-shear" })
+end)
+
+suite:test("Crack decals use the recipe density without changing the saved variant", function()
+    local f = potteryFixture()
+    f.modules["mer.ashfall.clay.Visuals.PotteryDecals"] = nil
+    f.niSourceTexture = { createFromPath = function(path) return { fileName = path } end }
+    local decals = f.require("mer.ashfall.clay.Visuals.PotteryDecals")
+    local config = f.require("mer.ashfall.clay.config")
+    local recipes = {}
+    for _, recipe in ipairs(config.potteryRecipes) do
+        recipes[recipe.id] = recipe
+    end
+    for _, data in ipairs(config.potteryDecals) do
+        decals.register(data)
+    end
+
+    local expected = {
+        { "ashfall_raw_cup_01", "crack-branch", "crack-coarse-2" },
+        { "ashfall_raw_cup_hand", nil, "crack-coarse-1" },
+        { "ashfall_raw_gob_01", "crack-rim", "crack-coarse-1" },
+        { "ashfall_oillamp_raw_01", "crack-branch", "crack-coarse-2" },
+        { "ashfall_raw_jug_01", "crack-wide-branch", "crack-fine-2" },
+        { "ashfall_amphora_raw_01", "crack-wide-split", "crack-dense-1" },
+        { "ashfall_planter_raw_01", "crack-branch", "crack-fine-2" },
+        { "ashfall_raw_plate_01", "crack-branch", "crack-branch" },
+        { "ashfall_teapot_raw_01", "crack-wide-branch", "crack-wide-branch" },
+    }
+    for _, row in ipairs(expected) do
+        local recipe = assert(recipes[row[1]])
+        local decal = assert(decals.getCrackDecal(row[2], recipe))
+        suite:expect(decal.id).toBe(row[3])
+        suite:expect(decal.uvIndex).toBe(1)
+    end
+end)
+
+suite:test("Saved temper is restored under the finish on pottery and on loose clay", function()
+    local f = potteryFixture(true)
+    local manager, layers = nil, {}
+    f.cf.ReferenceManager.new = function(_, params) manager = params end
+    f.temper.initialise()
+    f.require("mer.ashfall.clay.Visuals.PotteryDecals").get = function(id)
+        return { applyDecal = function() table.insert(layers, id) end }
+    end
+    local cup = makeCup(f, "slip", 0)
+    cup.reference.sceneNode = {}
+    cup.reference.data.Ashfall_Temper = { ashfallTemper = true }
+    assert(not manager:requirements(cup.reference))
+    cup:updateVisuals()
+    suite:expect(table.concat(layers, ",")).toBe("temper,raw_slip")
+    local clay = f.tes3.createReference{ object = "ashfall_raw_clay_01" }
+    assert(manager:requirements(clay))
+    layers = {}
+    manager:onActivated(clay)
+    assert(#layers == 0)
+    clay.data.Ashfall_Temper = { ashfallTemper = true }
+    manager:onActivated(clay)
+    suite:expect(table.concat(layers, ",")).toBe("temper")
 end)
 
 suite:test("A placed cracked cup layers its saved fracture over the finish and preserves it on shards", function()

@@ -11,7 +11,7 @@ local icons = {}
 local retryAfter = {}
 
 -- Read existing data directly so drawing a tile never creates item data or splits a stack.
-local function getDecals(raw, data)
+local function getDecals(raw, recipe, data)
     local decals = {}
     local piece = data[raw and "Ashfall_UnfiredPottery" or "Ashfall_FiredPottery"] or {}
     -- Fired pottery remembers temper for durability but only raw clay shows it.
@@ -23,7 +23,7 @@ local function getDecals(raw, data)
         table.insert(decals, raw and decoration:getRawDecal() or decoration:getFiredDecal())
     end
     if piece.cracked then
-        table.insert(decals, Decals.getCrackDecal(piece.crackVariant))
+        table.insert(decals, Decals.getCrackDecal(piece.crackVariant, recipe))
     end
     return decals
 end
@@ -39,7 +39,7 @@ function PotteryIcons.getTexture(item, itemData, reference)
 
     local instance = reference and reference.itemData or itemData
     local data = instance and instance.data or {}
-    local decals = getDecals(raw, data)
+    local decals = getDecals(raw, recipe, data)
     local angles = recipe.iconOrientation or {}
     local override = angles[raw and "raw" or "fired"] or {}
     local orientation = {
@@ -50,6 +50,7 @@ function PotteryIcons.getTexture(item, itemData, reference)
     local key = table.concat({ item.mesh:lower(), orientation.x, orientation.y, orientation.z }, "|")
     for _, decal in ipairs(decals) do
         key = key .. "|" .. decal.id
+        if decal.border then key = key .. "|" .. decal.border.id end
     end
     if not icons[key] then
         -- World tooltips rebuild every frame. Back off briefly if the renderer
