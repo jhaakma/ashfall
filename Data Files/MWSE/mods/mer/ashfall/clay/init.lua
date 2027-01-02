@@ -100,7 +100,7 @@ Brick.menuActivator:registerRecipes(clayConfig.brickRecipes)
 CraftingFramework.Recipe:new(clayConfig.legacyBrickWallRecipe)
 
 event.trigger("Ashfall:PotteryReady", {
-    version = 8,
+    version = 9,
     colors = Artwork.colors,
     registerPainter = function(painter)
         UnfiredPottery.artworkButton = Painting.register(painter)

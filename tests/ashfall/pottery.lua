@@ -2518,6 +2518,12 @@ suite:test("Each painted pattern retains its two colors, name and shape", functi
     local _, _, grain = art.parse("art_v6_white_black_chevrons_vessel_a123")
     assert(grain:find("slip3-", 1, true))
     assert(bands:find("slip1-", 1, true) and coat:find("slip2-", 1, true))
+    local _, _, clear = art.parse("art_v3_white_chevrons_dish_a123")
+    local _, _, vessel = art.parse("art_v7_black_white_weave_jug_a123")
+    local _, _, compact = art.parse("art_v8_white_clear_chevrons_dish_a123")
+    assert(clear:find("slip-mask-", 1, true) and vessel:find("slip4-", 1, true))
+    assert(compact:find("slip5-", 1, true) and compact ~= clear)
+    assert(not art.parse("art_v8_clear_clear_chevrons_dish_a123"))
 end)
 
 suite:test("Artwork defers payment, rejects a stale target and finishes only once", function()
@@ -2564,8 +2570,8 @@ suite:test("Raw and fired artwork uses the plain plate underside for transparent
         { "dish", "clear", 5, 2 }, { "dish", "clear", 4, 2 }, { "dish", "white", 5, 2 },
     } do
         local layout, foreground, sets, wrapUV = unpack(case)
-        local version = layout == "dish" and "6" or "7"
-        local cache = layout == "dish" and "slip3-" or "slip4-"
+        local version = "8"
+        local cache = "slip5-"
         for _, stage in ipairs{ "raw", "fired" } do
             local decal = assert(decals.get(stage .. "_art_v" .. version .. "_" .. foreground .. "_black_maze_" .. layout .. "_a123"))
             local props = { maps = {} }
@@ -2693,7 +2699,7 @@ suite:test("Inventory artwork splits a single plain piece only after the paintin
         f.complete()
         f.complete()
         local data = f.stack.variables[2].data.Ashfall_UnfiredPottery
-        suite:expect(data.decorationId).toBe("art_v3_black_chevrons_" .. layout .. "_abc")
+        suite:expect(data.decorationId).toBe("art_v8_black_clear_chevrons_" .. layout .. "_abc")
         assert(not f.other.data.Ashfall_UnfiredPottery.decorationId and f.updated)
         assert(f.cost == 1 and #f.xp == 1 and f.practice == 1 and f.gameHour.value > 10)
     end
@@ -2780,7 +2786,7 @@ suite:test("Painted pottery requires a brush and refunds a partial slip payment"
     session.apply(work)
     assert(not discarded and plate:hasDecoration())
     suite:expect(pigment).toBe(0)
-    suite:expect(plate.data.decorationId).toBe("art_v3_white_chevrons_dish_b123")
+    suite:expect(plate.data.decorationId).toBe("art_v8_white_clear_chevrons_dish_b123")
 end)
 
 suite:test("Two-color and negative paintings spend only their selected pigments", function()
@@ -2815,7 +2821,7 @@ suite:test("Two-color and negative paintings spend only their selected pigments"
             practice = noop,
         }
         assert(paid[back.ingredient] and (not not paid[session.colors[1].ingredient]) == (fg == 1))
-        suite:expect(plate.data.decorationId).toBe("art_v6_" .. front.id .. "_white_chevrons_dish_b123")
+        suite:expect(plate.data.decorationId).toBe("art_v8_" .. front.id .. "_white_chevrons_dish_b123")
         suite:expect(#f.xp).toBe(1)
     end
 end)

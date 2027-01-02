@@ -27,6 +27,7 @@ Artwork.patterns = {
     { id = "racers", name = "Cliff Racers", row = 14 },
     { id = "mountain", name = "Red Mountain", row = 15 },
 }
+local compactVersion = "8"
 local legacyLayouts = { vessel = true, dish = true }
 local layouts = { vessel = true, dish = true, jug = true }
 local colors = {}
@@ -35,11 +36,17 @@ local patterns = {}
 for _, pattern in ipairs(Artwork.patterns) do patterns[pattern.id] = pattern end
 
 function Artwork.wrap(layout, pattern, front, back, version)
-    local cache = version == "4" and "slip1" or version == "5" and "slip2" or "slip3"
-    if not back.pigment then
-        cache = "slip-mask"
-    elseif layout ~= "dish" and (not version or version == "7") then
-        cache = "slip4"
+    local cache = "slip5"
+    if version and version ~= compactVersion then
+        if not back.pigment then
+            cache = "slip-mask"
+        elseif version == "4" then
+            cache = "slip1"
+        elseif version == "5" then
+            cache = "slip2"
+        else
+            cache = version == "7" and layout ~= "dish" and "slip4" or "slip3"
+        end
     end
     local name = table.concat({ cache, layout, pattern.id, front.id, back.id }, "-")
     local mask = "textures\\Ashfall\\clay\\art-" .. layout .. "-black-" .. pattern.id
@@ -47,25 +54,23 @@ function Artwork.wrap(layout, pattern, front, back, version)
 end
 
 function Artwork.makeId(paint, pattern, layout, key)
-    local front, back = paint.front, paint.back
-    if not back.pigment then
-        return table.concat({ "art_v3", front.id, pattern.id, layout, key }, "_")
-    end
-    local version = layout == "dish" and "art_v6" or "art_v7"
-    return table.concat({ version, front.id, back.id, pattern.id, layout, key }, "_")
+    return table.concat({ "art_v" .. compactVersion, paint.front.id, paint.back.id, pattern.id, layout, key }, "_")
 end
 
 function Artwork.parse(id)
     if type(id) ~= "string" then return end
-    local version, fg, bg, design, layout, key = id:match("^art_v([4567])_(%a+)_(%a+)_(%a+)_(%a+)_(%x+)$")
+    local version, fg, bg, design, layout, key = id:match("^art_v([45678])_(%a+)_(%a+)_(%a+)_(%a+)_(%x+)$")
     if fg then
         local front, back, pattern = colors[fg], colors[bg], patterns[design]
-        if not front or not back or not back.pigment or front == back or not pattern or not layouts[layout] then return end
-        if version ~= "7" and not legacyLayouts[layout] then return end
-        local name = ("Painted %s on %s (%s)"):format(front.name, back.name, pattern.name)
+        if not front or not back or front == back or not pattern or not layouts[layout] then return end
+        if version ~= compactVersion then
+            if not back.pigment or (version ~= "7" and not legacyLayouts[layout]) then return end
+        end
+        local name = back.pigment and ("Painted %s on %s (%s)"):format(front.name, back.name, pattern.name)
+            or ("Painted %s (%s)"):format(front.name, pattern.name)
         -- UV2 shares the plate well and underside. UV4 puts the underside
         -- on plain slip, outside the transparent foreground cutout.
-        local wrapUV = layout == "dish" and version == "6" and not front.pigment and 4 or 2
+        local wrapUV = layout == "dish" and (version == "6" or version == compactVersion) and not front.pigment and 4 or 2
         return key, name, Artwork.wrap(layout, pattern, front, back, version), wrapUV
     end
     local color, motif, shape, token = id:match("^art_v3_(%a+)_(%a+)_(%a+)_(%x+)$")
@@ -73,7 +78,7 @@ function Artwork.parse(id)
         local paint, pattern = colors[color], patterns[motif]
         if not paint or not paint.pigment or not pattern or not layouts[shape] then return end
         return token, "Painted " .. paint.name .. " (" .. pattern.name .. ")",
-            (Artwork.wrap(shape, pattern, paint, colors.clear))
+            (Artwork.wrap(shape, pattern, paint, colors.clear, "3"))
     end
 end
 
